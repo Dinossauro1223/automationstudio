@@ -25,6 +25,11 @@ Os estados:
 Nos ajustes (BOTAO, TEMPO, ESPERA) as teclas que o controlador não usa são ENGOLIDAS (consumidas sem efeito), menos as com Ctrl ou
 Alt, que seguem para os atalhos da janela: sem isso a tabela mudaria a linha atual (↑ ↓, Home, End, busca por letra digitada). O valor em edição só
 vai para o mapa no Enter (T2-6); Esc, o foco que sai ou a linha que muda o descartam (`descartar`).
+
+O comando NOVO (T3b, md/FICHA_TECLADO_T3B_25_9.md): o Insert cria um comando provisório e a janela chama `abrir_novo` com a ficha dele. É a edição
+do conteúdo (TECLA, TEXTO, APLICATIVO ou BOTAO) como a do Enter, com duas diferenças (T3b-8): o Enter duplo fica DESLIGADO (o primeiro toque foi a letra
+do seletor, e o Enter logo depois dela é a tecla Enter) e as dicas dizem "criar" e que o Esc não cria nada. Com isso um comando novo nunca chega ao
+TEMPO nem à ESPERA (a espera empurraria os outros comandos e o Esc não a desfaria: T3b-14). `novo` diz se a edição em andamento é a de um comando novo.
 """
 from __future__ import annotations
 
@@ -300,8 +305,29 @@ DICA_ACEITE_ANTES = "Aceite com Enter (ou descarte com Esc) o que mudou antes de
 _ENTER_DUPLO = "  ·  Enter, Enter muda o tempo apertado"
 
 
-def dica_do_estado(estado: Estado, linha: LinhaInfo | None = None, proposta: str = "") -> str:
-    """A frase que diz, em cada estado, o que as teclas fazem. `proposta` é a tecla que a captura está esperando confirmar."""
+def _dica_do_novo(estado: Estado, proposta: str) -> str | None:
+    """A dica da edição de um comando NOVO (T3b), ou None nos estados que ela não atinge (navegar, tempo e espera). Diz "criar" onde a comum diz
+    "confirmar", diz que o Esc não cria nada e não oferece o Enter duplo (desligado)."""
+    if estado == Estado.TECLA:
+        if proposta:
+            return f"{proposta} é a proposta: aperte {proposta} de novo para criar o comando, outra tecla para trocar ou Esc para cancelar"
+        return "Aperte a tecla do comando novo  ·  Esc cancela e não cria nada (para gravar a própria Esc, aperte Shift+Esc)"
+    if estado == Estado.TEXTO:
+        return "Digite o texto do comando novo  ·  Enter cria  ·  Esc cancela e não cria nada"
+    if estado == Estado.APLICATIVO:
+        return "Escolha o programa na janela que abriu  ·  Esc cancela e não cria nada"
+    if estado == Estado.BOTAO:
+        return "← → trocam o botão  ·  Enter cria o comando  ·  Esc cancela e não cria nada"
+    return None
+
+
+def dica_do_estado(estado: Estado, linha: LinhaInfo | None = None, proposta: str = "", novo: bool = False) -> str:
+    """A frase que diz, em cada estado, o que as teclas fazem. `proposta` é a tecla que a captura está esperando confirmar; `novo`, que a edição é a
+    de um comando novo (T3b): as dicas de "criar", sem o Enter duplo."""
+    if novo:
+        dica = _dica_do_novo(estado, proposta)
+        if dica is not None:
+            return dica
     enter_duplo = _ENTER_DUPLO if linha is not None and linha.tempo_editavel else ""
     if estado == Estado.NAVEGANDO:
         return DICA_NAVEGANDO
@@ -358,6 +384,11 @@ class EdicaoPorTeclado:
         """O valor em edição (TEMPO ou ESPERA), que só vai para o mapa no Enter."""
         return self._valor
 
+    @property
+    def novo(self) -> bool:
+        """A edição em andamento é a de um comando NOVO, aberta por `abrir_novo`? Fora de uma edição é False."""
+        return self._novo
+
     def _limpar(self) -> None:
         self._estado = Estado.NAVEGANDO
         self._linha: LinhaInfo | None = None
@@ -369,6 +400,7 @@ class EdicaoPorTeclado:
         self._maximo = TETO
         self._t_enter = 0.0     # o instante do Enter que abriu a edição do conteúdo (para o Enter duplo)
         self._outra = False     # houve outra tecla depois do Enter que abriu? Então o próximo Enter não é "duplo"
+        self._novo = False      # a edição é a de um comando novo (T3b): sem Enter duplo, com as dicas de "criar"
         self._seta = ""         # a seta apertada agora: "LEFT", "RIGHT" ou ""
         self._t_seta = 0.0
         self._base = 0.0        # o valor quando esta seta foi apertada
@@ -406,27 +438,38 @@ class EdicaoPorTeclado:
             return self._abrir_espera(linha)
         return _NADA
 
-    def _comecar(self, estado: Estado, agora: float, linha: LinhaInfo) -> None:
+    def _comecar(self, estado: Estado, agora: float, linha: LinhaInfo, novo: bool = False) -> None:
         self._limpar()
-        self._estado, self._linha, self._t_enter = estado, linha, agora
+        self._estado, self._linha, self._t_enter, self._novo = estado, linha, agora, novo
 
-    def _abrir_conteudo(self, agora: float, linha: LinhaInfo) -> Resposta:
+    def _abrir_conteudo(self, agora: float, linha: LinhaInfo, novo: bool = False) -> Resposta:
         i = linha.indice
         if linha.tipo == InputType.KEY:
-            self._comecar(Estado.TECLA, agora, linha)
-            return Resposta(True, (Marcar(i), IniciarCaptura(i, linha.alvo), Dica(dica_do_estado(Estado.TECLA, linha))))
+            self._comecar(Estado.TECLA, agora, linha, novo)
+            return Resposta(True, (Marcar(i), IniciarCaptura(i, linha.alvo), Dica(dica_do_estado(Estado.TECLA, linha, novo=novo))))
         if linha.tipo == InputType.TEXT:
-            self._comecar(Estado.TEXTO, agora, linha)
-            return Resposta(True, (Marcar(i), AbrirTexto(i, linha.texto), Dica(dica_do_estado(Estado.TEXTO, linha))))
+            self._comecar(Estado.TEXTO, agora, linha, novo)
+            return Resposta(True, (Marcar(i), AbrirTexto(i, linha.texto), Dica(dica_do_estado(Estado.TEXTO, linha, novo=novo))))
         if linha.tipo == InputType.APP_OPEN:
-            self._comecar(Estado.APLICATIVO, agora, linha)
-            return Resposta(True, (Marcar(i), AbrirAplicativo(i, linha.alvo), Dica(dica_do_estado(Estado.APLICATIVO, linha))))
+            self._comecar(Estado.APLICATIVO, agora, linha, novo)
+            return Resposta(True, (Marcar(i), AbrirAplicativo(i, linha.alvo), Dica(dica_do_estado(Estado.APLICATIVO, linha, novo=novo))))
         if linha.tipo == InputType.MOUSE_BUTTON:
-            self._comecar(Estado.BOTAO, agora, linha)
+            self._comecar(Estado.BOTAO, agora, linha, novo)
             atual = linha.alvo.lower()
             self._botao = atual if atual in MOUSE_BUTTON_NAMES else MOUSE_BUTTON_NAMES[0]
-            return Resposta(True, (Marcar(i), MostrarValor(self._texto_do_botao()), Dica(dica_do_estado(Estado.BOTAO, linha))))
+            return Resposta(True, (Marcar(i), MostrarValor(self._texto_do_botao()), Dica(dica_do_estado(Estado.BOTAO, linha, novo=novo))))
         return Resposta(True, (Dica(DICA_SEM_CONTEUDO),))  # mover, rolar e esperar: sem conteúdo simples; a barra lateral edita
+
+    def abrir_novo(self, agora: float, linha: LinhaInfo) -> Resposta:
+        """Abre a edição do conteúdo de um comando NOVO (T3b): `linha` é a ficha do comando provisório que a janela acabou de criar (no texto,
+        `texto=""`: o editor abre vazio e o Enter vazio é recusado). É o Enter numa linha, com duas diferenças (T3b-8): sem Enter duplo e com as dicas
+        de "criar". Só vale em NAVEGANDO e nos quatro tipos de conteúdo simples (tecla, botão do mouse, texto e aplicativo); fora disso é ValueError e
+        o controlador fica como estava (abrir por cima de uma edição a perderia em silêncio)."""
+        if self._estado != Estado.NAVEGANDO:
+            raise ValueError(f"não se abre um comando novo no meio de outra edição (estado {self._estado.value})")
+        if linha.tipo not in (InputType.KEY, InputType.MOUSE_BUTTON, InputType.TEXT, InputType.APP_OPEN):
+            raise ValueError(f"o comando novo de tipo {linha.tipo.value} não tem conteúdo simples para editar aqui")
+        return self._abrir_conteudo(agora, linha, novo=True)
 
     # ---- captura de tecla ----------------------------------------------------------------------------------------------
     def _captura(self, tecla: Tecla, nome: str, simples: bool, agora: float) -> Resposta:
@@ -441,10 +484,11 @@ class EdicaoPorTeclado:
         if nome == self._proposta:
             return self._aplicar_alvo(nome, igual=nome == linha.alvo.upper())
         self._proposta = nome
-        return Resposta(True, (ProporTecla(nome), Bip(), Dica(dica_do_estado(Estado.TECLA, linha, proposta=nome))))
+        return Resposta(True, (ProporTecla(nome), Bip(), Dica(dica_do_estado(Estado.TECLA, linha, proposta=nome, novo=self._novo))))
 
     def _enter_duplo(self, agora: float) -> bool:
-        return not self._outra and agora <= self._t_enter + JANELA_ENTER_DUPLO
+        """"Enter, Enter" abre o tempo apertado. No comando novo (T3b-8) nunca: o primeiro toque foi a letra do seletor, não um Enter."""
+        return not self._novo and not self._outra and agora <= self._t_enter + JANELA_ENTER_DUPLO
 
     def _abrir_tempo(self) -> Resposta:
         """O Enter duplo: se o comando tem tempo apertado, passa para ele; senão explica por que não (e a edição continua)."""

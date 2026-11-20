@@ -1119,14 +1119,15 @@ def catalogo() -> list[Mutante]:
     add(_m("TKE22", "teclado", "a janela do Enter duplo vira 4 segundos", "T2-3: depois de 0,4 s o Enter é do conteúdo", TKE,
            "JANELA_ENTER_DUPLO = 0.4", "JANELA_ENTER_DUPLO = 4.0"))
     add(_m("TKE23", "teclado", "no limite exato de 0,4 s o Enter deixa de ser duplo", "T2-3: o limite da janela é inclusivo", TKE,
-           "        return not self._outra and agora <= self._t_enter + JANELA_ENTER_DUPLO",
-           "        return not self._outra and agora < self._t_enter + JANELA_ENTER_DUPLO"))
+           "        return not self._novo and not self._outra and agora <= self._t_enter + JANELA_ENTER_DUPLO",
+           "        return not self._novo and not self._outra and agora < self._t_enter + JANELA_ENTER_DUPLO"))
     add(_m("TKE24", "teclado", "o Enter depois de outra tecla ainda conta como duplo", "T2-3: sem outra tecla no meio",
-           TKE, "        return not self._outra and agora <= self._t_enter + JANELA_ENTER_DUPLO",
-           "        return agora <= self._t_enter + JANELA_ENTER_DUPLO"))
+           TKE, "        return not self._novo and not self._outra and agora <= self._t_enter + JANELA_ENTER_DUPLO",
+           "        return not self._novo and agora <= self._t_enter + JANELA_ENTER_DUPLO"))
     add(_m("TKE25", "teclado", "o instante do primeiro Enter não é guardado (a janela fica sempre no zero)",
            "T2-3: a janela conta a partir do Enter que abriu ESTA edição", TKE,
-           "        self._estado, self._linha, self._t_enter = estado, linha, agora", "        self._estado, self._linha, self._t_enter = estado, linha, 0.0"))
+           "        self._estado, self._linha, self._t_enter, self._novo = estado, linha, agora, novo",
+           "        self._estado, self._linha, self._t_enter, self._novo = estado, linha, 0.0, novo"))
     add(_m("TKE26", "teclado", "uma edição nova herda o 'houve outra tecla' da anterior", "T2: cada edição começa limpa", TKE,
            "        self._outra = False     # houve outra tecla", "        pass                    # houve outra tecla"))
     add(_m("TKE27", "teclado", "uma edição nova herda a proposta da anterior", "T2: cada edição começa limpa", TKE,
@@ -1278,7 +1279,7 @@ def catalogo() -> list[Mutante]:
     add(_m("TKE84", "teclado", "a ficha traz o piso no lugar da espera", "T2: a ficha é do comando da linha", TKE,
            "espera=mapa.gap_before(indice), espera_minima=mapa.min_gap_before(indice))", "espera=mapa.min_gap_before(indice), espera_minima=mapa.min_gap_before(indice))"))
     add(_m("TKE85", "teclado", "a dica da captura deixa de ensinar o Shift+Esc", "T2/TEC-09: a dica diz como gravar a tecla Esc", TKE,
-           " (para gravar a própria Esc, aperte Shift+Esc)", ""))
+           "Aperte a nova tecla  ·  Esc cancela (para gravar a própria Esc, aperte Shift+Esc)", "Aperte a nova tecla  ·  Esc cancela"))
     add(_m("TKE86", "teclado", "a dica do tempo deixa de dizer que o apóstrofo vai para a espera", "T2/TEC-09: toda tecla tratada está na dica", TKE,
            "  ·  ' vai para a espera\"", "\""))
     add(_m("TKE87", "teclado", "a dica da espera deixa de dizer que Esc descarta", "T2/TEC-09: toda tecla tratada está na dica", TKE,

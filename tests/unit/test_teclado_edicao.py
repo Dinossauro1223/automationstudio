@@ -2,7 +2,8 @@
 
 Lógica pura, sem Qt e sem relógio: o instante de cada tecla é um número que o teste entrega (`agora`). Especificação:
 md/ESPEC_TECLADO_25_9.md (TEC-01 a TEC-16, decisões D1 a D16) e md/FICHA_TECLADO_T2_25_9.md (decisões T2-1 a T2-13).
-Quem liga isto à tabela e ao Qt é o T3; aqui se prova só o que o controlador decide.
+Quem liga isto à tabela e ao Qt é o T3; aqui se prova só o que o controlador decide. A última seção é do T3b (md/FICHA_TECLADO_T3B_25_9.md):
+`abrir_novo`, a edição do conteúdo de um comando que acabou de ser criado pelo Insert.
 
 O desenho em uma frase: no estado NAVEGANDO só as teclas do atalho são "consumidas"; as outras voltam para a janela (setas,
 letras, Ctrl+C...). Dentro de uma edição o controlador manda: ele consome o que usa e, nos ajustes de valor, engole o resto
@@ -1015,3 +1016,323 @@ def test_o_modulo_e_puro_sem_qt_sem_relogio_sem_threads():
         else:
             continue
         assert not (nomes & proibidos), f"teclado_edicao.py importa {sorted(nomes & proibidos)}"
+
+
+# ================================================================================================ o comando novo (T3b): abrir_novo
+# O Insert cria um comando provisório e a janela chama `abrir_novo` com a ficha dele. É o Enter numa linha com duas diferenças (decisão T3b-8): o
+# Enter duplo fica desligado (o primeiro toque foi a letra do seletor, não um Enter) e as dicas dizem "criar" e que o Esc não cria nada.
+NOVOS_TIPOS = [InputType.KEY, InputType.TEXT, InputType.APP_OPEN, InputType.MOUSE_BUTTON]
+NOVOS_IDS = ["tecla", "texto", "aplicativo", "botao"]
+ESTADO_DO_NOVO = {InputType.KEY: Estado.TECLA, InputType.TEXT: Estado.TEXTO, InputType.APP_OPEN: Estado.APLICATIVO, InputType.MOUSE_BUTTON: Estado.BOTAO}
+LINHA_NOVA = 3
+# As cinco frases do comando novo, por extenso (ficha, seção 5): o teste enxerga qualquer troca de palavra.
+DICA_NOVO_TECLA = "Aperte a tecla do comando novo  ·  Esc cancela e não cria nada (para gravar a própria Esc, aperte Shift+Esc)"
+DICA_NOVO_PROPOSTA = "Q é a proposta: aperte Q de novo para criar o comando, outra tecla para trocar ou Esc para cancelar"
+DICA_NOVO_TEXTO = "Digite o texto do comando novo  ·  Enter cria  ·  Esc cancela e não cria nada"
+DICA_NOVO_APLICATIVO = "Escolha o programa na janela que abriu  ·  Esc cancela e não cria nada"
+DICA_NOVO_BOTAO = "← → trocam o botão  ·  Enter cria o comando  ·  Esc cancela e não cria nada"
+
+
+def _linha_do_novo(tipo, **mudancas):
+    """A ficha que a janela entrega: no texto, `texto=""` (o editor abre vazio); a tecla e o botão com o padrão do provisório."""
+    base = {InputType.KEY: _info(indice=LINHA_NOVA, alvo="A", tempo=0.1), InputType.TEXT: _texto_info(indice=LINHA_NOVA, texto=""),
+            InputType.APP_OPEN: _app_info(indice=LINHA_NOVA, alvo="notepad.exe"), InputType.MOUSE_BUTTON: _botao_info(indice=LINHA_NOVA, alvo="left")}[tipo]
+    return LinhaInfo(**{**base.__dict__, **mudancas})
+
+
+def _novo_em(tipo, t=T0, **mudancas):
+    c, linha = EdicaoPorTeclado(), _linha_do_novo(tipo, **mudancas)
+    c.abrir_novo(t, linha)
+    return c, linha
+
+
+@pytest.mark.parametrize("tipo", NOVOS_TIPOS, ids=NOVOS_IDS)
+def test_abrir_novo_abre_o_conteudo_do_tipo_como_o_enter_so_com_a_dica_trocada(tipo):
+    linha = _linha_do_novo(tipo)
+    novo = EdicaoPorTeclado().abrir_novo(T0, linha)
+    enter = EdicaoPorTeclado().pressionar(ENTER, T0, linha)
+    assert novo.consumida is True
+    assert novo.efeitos[:-1] == enter.efeitos[:-1], "a marca e o editor do tipo são os do Enter"
+    assert isinstance(novo.efeitos[-1], Dica) and novo.efeitos[-1] != enter.efeitos[-1], "só a dica é outra"
+    assert _tipos(novo)[0] is Marcar and novo.efeitos[0] == Marcar(LINHA_NOVA)
+
+
+@pytest.mark.parametrize("tipo, efeito", [
+    (InputType.KEY, IniciarCaptura(LINHA_NOVA, "A")), (InputType.TEXT, AbrirTexto(LINHA_NOVA, "")),
+    (InputType.APP_OPEN, AbrirAplicativo(LINHA_NOVA, "notepad.exe")), (InputType.MOUSE_BUTTON, MostrarValor("Botão do mouse: esquerdo (left)"))],
+    ids=NOVOS_IDS)
+def test_o_editor_que_abre_para_o_comando_novo_traz_o_valor_do_padrao(tipo, efeito):
+    """O texto abre VAZIO (não com o texto-padrão do provisório), a tecla e o botão no padrão, o programa no primeiro da lista."""
+    c, linha = EdicaoPorTeclado(), _linha_do_novo(tipo)
+    resposta = c.abrir_novo(T0, linha)
+    assert resposta.efeitos[1] == efeito
+
+
+@pytest.mark.parametrize("tipo", NOVOS_TIPOS, ids=NOVOS_IDS)
+def test_depois_de_abrir_o_novo_o_controlador_esta_no_estado_do_tipo_e_sabe_que_e_novo(tipo):
+    c, linha = _novo_em(tipo)
+    assert c.estado == ESTADO_DO_NOVO[tipo] and c.linha == LINHA_NOVA and c.novo is True and c.proposta == ""
+    if tipo == InputType.MOUSE_BUTTON:
+        assert c.botao == "left"
+
+
+def test_a_marca_de_novo_so_se_le():
+    c, _ = _novo_em(InputType.KEY)
+    with pytest.raises(AttributeError):
+        c.novo = False
+
+
+@pytest.mark.parametrize("tipo", NOVOS_TIPOS, ids=NOVOS_IDS)
+def test_o_enter_comum_nao_e_novo(tipo):
+    c = EdicaoPorTeclado()
+    c.pressionar(ENTER, T0, _linha_do_novo(tipo))
+    assert c.estado == ESTADO_DO_NOVO[tipo] and c.novo is False
+
+
+def test_parado_nada_e_novo():
+    assert EdicaoPorTeclado().novo is False
+
+
+# ---- as dicas do comando novo (texto exato)
+@pytest.mark.parametrize("tipo, dica", [(InputType.KEY, DICA_NOVO_TECLA), (InputType.TEXT, DICA_NOVO_TEXTO), (InputType.APP_OPEN, DICA_NOVO_APLICATIVO),
+                                        (InputType.MOUSE_BUTTON, DICA_NOVO_BOTAO)], ids=NOVOS_IDS)
+def test_a_dica_ao_abrir_o_comando_novo_e_a_da_ficha(tipo, dica):
+    assert _efeito(EdicaoPorTeclado().abrir_novo(T0, _linha_do_novo(tipo)), Dica).texto == dica
+
+
+def test_com_uma_proposta_a_dica_do_comando_novo_diz_que_o_mesmo_toque_cria():
+    c, linha = _novo_em(InputType.KEY)
+    r = c.pressionar(Tecla("Q"), T0 + 1.0, linha)
+    assert _efeito(r, Dica).texto == DICA_NOVO_PROPOSTA
+    assert "criar o comando" in DICA_NOVO_PROPOSTA and "confirmar" not in DICA_NOVO_PROPOSTA
+
+
+@pytest.mark.parametrize("estado, linha, dica", [
+    (Estado.TECLA, _info(), DICA_NOVO_TECLA), (Estado.TEXTO, _texto_info(), DICA_NOVO_TEXTO), (Estado.APLICATIVO, _app_info(), DICA_NOVO_APLICATIVO),
+    (Estado.BOTAO, _botao_info(), DICA_NOVO_BOTAO)], ids=["tecla", "texto", "aplicativo", "botao"])
+def test_dica_do_estado_do_novo_e_a_mesma_que_o_controlador_mostra(estado, linha, dica):
+    assert dica_do_estado(estado, linha, novo=True) == dica
+
+
+@pytest.mark.parametrize("estado", [Estado.NAVEGANDO, Estado.TEMPO, Estado.ESPERA], ids=["navegando", "tempo", "espera"])
+def test_so_os_quatro_estados_de_conteudo_tem_dica_de_novo(estado):
+    assert dica_do_estado(estado, _info(), novo=True) == dica_do_estado(estado, _info())
+
+
+@pytest.mark.parametrize("tipo", [InputType.KEY, InputType.MOUSE_BUTTON], ids=["tecla", "botao"])
+def test_a_dica_do_comando_novo_nao_oferece_o_enter_duplo(tipo):
+    """Com o tempo apertado editável, a dica de uma edição comum oferece "Enter, Enter muda o tempo apertado"; a do novo não: está desligado."""
+    linha = _linha_do_novo(tipo)
+    assert linha.tempo_editavel is True
+    estado = ESTADO_DO_NOVO[tipo]
+    assert "Enter, Enter" in dica_do_estado(estado, linha)
+    assert "Enter, Enter" not in dica_do_estado(estado, linha, novo=True)
+
+
+def test_a_dica_sem_o_novo_e_a_de_sempre():
+    """O parâmetro novo tem padrão falso: nenhuma dica do T2 mudou."""
+    assert dica_do_estado(Estado.TECLA, _info()) == dica_do_estado(Estado.TECLA, _info(), novo=False)
+    assert "Aperte a nova tecla" in dica_do_estado(Estado.TECLA, _info())
+    assert dica_do_estado(Estado.TEXTO) == "Digite o texto  ·  Enter confirma  ·  Esc cancela"
+
+
+@pytest.mark.parametrize("estado", [Estado.TEXTO, Estado.APLICATIVO, Estado.BOTAO], ids=["texto", "aplicativo", "botao"])
+def test_toda_tecla_que_o_estado_trata_aparece_na_dica_do_comando_novo(estado):
+    dica = dica_do_estado(estado, _linha_do_estado(estado), novo=True)
+    for chave in TECLAS_DO_ESTADO[estado]:
+        assert ROTULOS[chave] in dica, f"{estado.name}: a tecla {chave} não está na dica do novo: {dica!r}"
+    assert "Esc cancela e não cria nada" in dica
+
+
+def test_na_captura_do_novo_a_dica_cita_o_esc_e_o_shift_esc():
+    dica = dica_do_estado(Estado.TECLA, _info(), novo=True)
+    assert "Esc cancela e não cria nada" in dica and "Shift+Esc" in dica
+
+
+# ---- o Enter duplo está desligado
+@pytest.mark.parametrize("dt", [0.0, 0.1, 0.4], ids=["no-mesmo-instante", "dentro", "no-limite"])
+def test_o_enter_logo_depois_do_seletor_e_a_tecla_enter_na_captura(dt):
+    """A edição comum abre o tempo apertado (Enter, Enter); a do comando novo propõe a tecla Enter e o mesmo toque de novo a cria."""
+    c, linha = _novo_em(InputType.KEY)
+    r = c.pressionar(ENTER, T0 + dt, linha)
+    assert _tipos(r) == [ProporTecla, Bip, Dica] and r.efeitos[0] == ProporTecla("ENTER")
+    assert c.estado == Estado.TECLA and c.proposta == "ENTER"
+    assert c.pressionar(ENTER, T0 + dt + 0.1, linha).efeitos == (AplicarAlvo(LINHA_NOVA, "ENTER"), Desmarcar())
+
+
+@pytest.mark.parametrize("dt", [0.0, 0.1, 0.4], ids=["no-mesmo-instante", "dentro", "no-limite"])
+def test_o_enter_logo_depois_do_seletor_confirma_o_texto_e_nao_abre_o_tempo(dt):
+    c, linha = _novo_em(InputType.TEXT)
+    r = c.pressionar(ENTER, T0 + dt, linha, texto="olá")
+    assert r.efeitos == (AplicarTexto(LINHA_NOVA, "olá"), Desmarcar()) and c.estado == Estado.NAVEGANDO and c.novo is False
+
+
+@pytest.mark.parametrize("dt", [0.0, 0.1, 0.4], ids=["no-mesmo-instante", "dentro", "no-limite"])
+def test_o_enter_logo_depois_do_seletor_cria_o_comando_de_botao_e_nao_abre_o_tempo(dt):
+    c, linha = _novo_em(InputType.MOUSE_BUTTON)
+    r = c.pressionar(ENTER, T0 + dt, linha)
+    assert r.efeitos == (Desmarcar(),) and c.estado == Estado.NAVEGANDO
+
+
+@pytest.mark.parametrize("tipo", [InputType.KEY, InputType.TEXT, InputType.MOUSE_BUTTON], ids=["tecla", "texto", "botao"])
+def test_o_mesmo_toque_na_edicao_comum_abre_o_tempo_e_so_o_novo_o_desliga(tipo):
+    """A contraprova: a mesma sequência, com o mesmo `agora`, numa edição aberta pelo Enter chega ao tempo apertado."""
+    linha = _linha_do_novo(tipo)
+    comum = EdicaoPorTeclado()
+    comum.pressionar(ENTER, T0, linha)
+    comum.pressionar(ENTER, T0 + 0.1, linha, texto="olá")
+    assert comum.estado in (Estado.TEMPO, Estado.TEXTO)                      # (o texto vazio da ficha do novo não confirmaria: ver abaixo)
+    if tipo != InputType.TEXT:
+        assert comum.estado == Estado.TEMPO
+    c, _ = _novo_em(tipo)
+    c.pressionar(ENTER, T0 + 0.1, linha, texto="olá")
+    assert c.estado != Estado.TEMPO
+
+
+# ---- nenhuma sequência leva o comando novo ao tempo ou à espera
+def _sem_tempo_nem_espera(c, resposta):
+    assert c.estado not in (Estado.TEMPO, Estado.ESPERA)
+    assert not any(isinstance(e, (AplicarTempo, AplicarEspera, FecharEditor, AbrirBarraLateral, EditarCelula)) for e in resposta.efeitos)
+
+
+@pytest.mark.parametrize("tipo", NOVOS_TIPOS, ids=NOVOS_IDS)
+@pytest.mark.parametrize("dt", [0.0, 0.2, 5.0], ids=["junto", "dentro-da-janela", "depois"])
+def test_nenhuma_tecla_sozinha_leva_o_comando_novo_ao_tempo_ou_a_espera(tipo, dt):
+    """Entre criar e confirmar só se grava o conteúdo (decisão T3b-14): a espera empurraria os outros comandos e o Esc não a desfaria."""
+    for tecla in UNIVERSO:
+        c, linha = _novo_em(tipo)
+        _sem_tempo_nem_espera(c, c.pressionar(tecla, T0 + dt, linha, texto="x"))
+
+
+ALFABETO = [Tecla("ENTER"), Tecla("ENTER", shift=True), Tecla("ESC"), Tecla("LEFT"), Tecla("RIGHT"), Tecla("UP"), APOSTROFO, Tecla("A")]
+
+
+@pytest.mark.parametrize("tipo", NOVOS_TIPOS, ids=NOVOS_IDS)
+def test_nenhuma_sequencia_de_tres_teclas_leva_o_comando_novo_ao_tempo_ou_a_espera(tipo):
+    """512 sequências por tipo, em cima de dois relógios (junto e depois da janela do Enter duplo). A sequência para quando a edição acaba:
+    depois disso as teclas já agem sobre o comando de verdade, que tem Enter duplo e espera como qualquer outro."""
+    for dt in (0.05, 3.0):
+        for a in ALFABETO:
+            for b in ALFABETO:
+                for d in ALFABETO:
+                    c, linha = _novo_em(tipo)
+                    for passo, tecla in enumerate((a, b, d)):
+                        resposta = c.pressionar(tecla, T0 + dt * (passo + 1) / 3, linha, texto="x")
+                        _sem_tempo_nem_espera(c, resposta)
+                        if c.estado == Estado.NAVEGANDO:
+                            break
+
+
+# ---- o fim da edição nova
+def _desistir(c, linha, t):
+    """Desistir do comando novo: o Esc, e no aplicativo o fechar o seletor sem escolher (as teclas são do seletor, que é modal)."""
+    if c.estado == Estado.APLICATIVO:
+        return c.conteudo_resolvido(None)
+    return c.pressionar(ESC, t, linha, texto="x")
+
+
+@pytest.mark.parametrize("tipo", NOVOS_TIPOS, ids=NOVOS_IDS)
+def test_desistir_do_comando_novo_cancela_a_edicao_e_limpa_a_marca(tipo):
+    c, linha = _novo_em(tipo)
+    r = _desistir(c, linha, T0 + 1.0)
+    assert r == Resposta(True, (Cancelar(),)) and c.estado == Estado.NAVEGANDO and c.novo is False and c.linha is None
+
+
+def test_esc_cancela_a_captura_do_novo_mesmo_com_uma_proposta_pendente():
+    c, linha = _novo_em(InputType.KEY)
+    c.pressionar(Tecla("Q"), T0 + 1.0, linha)
+    assert c.pressionar(ESC, T0 + 2.0, linha).efeitos == (Cancelar(),) and c.novo is False
+
+
+def test_shift_esc_grava_a_tecla_esc_tambem_no_comando_novo():
+    c, linha = _novo_em(InputType.KEY)
+    assert c.pressionar(Tecla("ESC", shift=True), T0 + 1.0, linha).efeitos[0] == ProporTecla("ESC")
+    assert c.pressionar(Tecla("ESC", shift=True), T0 + 1.5, linha).efeitos == (AplicarAlvo(LINHA_NOVA, "ESC"), Desmarcar())
+
+
+@pytest.mark.parametrize("tipo", NOVOS_TIPOS, ids=NOVOS_IDS)
+def test_descartar_cancela_a_edicao_nova_e_limpa_a_marca(tipo):
+    c, _ = _novo_em(tipo)
+    assert c.descartar() == Resposta(False, (Cancelar(),))
+    assert c.estado == Estado.NAVEGANDO and c.novo is False
+
+
+def test_a_tecla_igual_ao_padrao_cria_sem_pedir_gravacao():
+    """T3b-6: apertar `A` duas vezes cria "apertar A": o controlador não pede gravação (o valor é o da linha), mas manda o `Desmarcar`."""
+    c, linha = _novo_em(InputType.KEY)
+    assert _tipos(c.pressionar(Tecla("A"), T0 + 1.0, linha)) == [ProporTecla, Bip, Dica]
+    assert c.pressionar(Tecla("A"), T0 + 1.5, linha).efeitos == (Desmarcar(),)
+
+
+def test_outra_tecla_cria_com_a_gravacao_da_tecla():
+    c, linha = _novo_em(InputType.KEY)
+    c.pressionar(Tecla("Q"), T0 + 1.0, linha)
+    c.pressionar(Tecla("W"), T0 + 1.5, linha)
+    assert c.proposta == "W"
+    assert c.pressionar(Tecla("W"), T0 + 2.0, linha).efeitos == (AplicarAlvo(LINHA_NOVA, "W"), Desmarcar())
+
+
+def test_o_texto_do_comando_novo_vazio_e_recusado_e_a_edicao_continua():
+    c, linha = _novo_em(InputType.TEXT)
+    r = c.pressionar(ENTER, T0 + 5.0, linha, texto="")
+    assert r.efeitos == (Dica(te.DICA_TEXTO_VAZIO),) and c.estado == Estado.TEXTO and c.novo is True
+
+
+def test_o_texto_do_comando_novo_que_o_dono_digita_e_gravado_e_criado():
+    c, linha = _novo_em(InputType.TEXT)
+    assert c.pressionar(Tecla("O"), T0 + 1.0, linha, texto="o") == Resposta(False, ())
+    assert c.pressionar(ENTER, T0 + 5.0, linha, texto="olá, mundo").efeitos == (AplicarTexto(LINHA_NOVA, "olá, mundo"), Desmarcar())
+
+
+def test_o_botao_do_comando_novo_escolhido_com_as_setas_e_gravado_e_criado():
+    c, linha = _novo_em(InputType.MOUSE_BUTTON)
+    assert c.pressionar(DIREITA, T0 + 1.0, linha).efeitos == (MostrarValor("Botão do mouse: direito (right)"),)
+    assert c.pressionar(ENTER, T0 + 2.0, linha).efeitos == (AplicarAlvo(LINHA_NOVA, "right"), Desmarcar())
+
+
+def test_o_botao_do_comando_novo_aceito_como_esta_e_criado_sem_gravar():
+    c, linha = _novo_em(InputType.MOUSE_BUTTON)
+    assert c.pressionar(ENTER, T0 + 2.0, linha).efeitos == (Desmarcar(),)
+
+
+@pytest.mark.parametrize("escolha, efeitos", [("calc.exe", (AplicarAlvo(LINHA_NOVA, "calc.exe"), Desmarcar())), ("notepad.exe", (Desmarcar(),)),
+                                              (None, (Cancelar(),)), ("   ", (Cancelar(),))], ids=["outro", "o-mesmo", "cancelou", "so-espacos"])
+def test_o_programa_escolhido_para_o_comando_novo(escolha, efeitos):
+    c, _ = _novo_em(InputType.APP_OPEN)
+    assert c.conteudo_resolvido(escolha).efeitos == efeitos
+    assert c.estado == Estado.NAVEGANDO and c.novo is False
+
+
+def test_com_o_seletor_de_programa_aberto_as_teclas_sao_dele_tambem_no_novo():
+    c, linha = _novo_em(InputType.APP_OPEN)
+    assert c.pressionar(ENTER, T0 + 1.0, linha) == Resposta(False, ()) and c.estado == Estado.APLICATIVO and c.novo is True
+
+
+@pytest.mark.parametrize("tipo", NOVOS_TIPOS, ids=NOVOS_IDS)
+def test_depois_da_edicao_nova_a_proxima_e_uma_edicao_comum_com_enter_duplo(tipo):
+    c, linha = _novo_em(tipo)
+    _desistir(c, linha, T0 + 1.0)
+    c.pressionar(ENTER, T0 + 10.0, linha)
+    assert c.estado == ESTADO_DO_NOVO[tipo] and c.novo is False
+    if tipo in (InputType.KEY, InputType.MOUSE_BUTTON):
+        c.pressionar(ENTER, T0 + 10.2, linha)
+        assert c.estado == Estado.TEMPO, "o Enter duplo voltou: o desligamento era só da edição nova"
+
+
+# ---- o uso errado é erro (e não muda nada)
+@pytest.mark.parametrize("estado", [Estado.TECLA, Estado.TEXTO, Estado.APLICATIVO, Estado.BOTAO, Estado.TEMPO, Estado.ESPERA],
+                         ids=["tecla", "texto", "aplicativo", "botao", "tempo", "espera"])
+def test_abrir_o_novo_no_meio_de_outra_edicao_e_erro_e_a_edicao_continua(estado):
+    c = _em(estado, _linha_do_estado(estado))
+    antes = (c.estado, c.linha, c.novo, c.proposta, c.botao, c.valor)
+    with pytest.raises(ValueError):
+        c.abrir_novo(T0 + 1.0, _linha_do_novo(InputType.KEY))
+    assert (c.estado, c.linha, c.novo, c.proposta, c.botao, c.valor) == antes
+
+
+@pytest.mark.parametrize("tipo", [InputType.MOUSE_MOVE, InputType.MOUSE_SCROLL, InputType.WAIT], ids=["mover", "rolar", "esperar"])
+def test_o_comando_novo_de_tipo_sem_conteudo_simples_e_erro(tipo):
+    c = EdicaoPorTeclado()
+    with pytest.raises(ValueError):
+        c.abrir_novo(T0, _info(tipo=tipo))
+    assert c.estado == Estado.NAVEGANDO and c.novo is False and c.linha is None
