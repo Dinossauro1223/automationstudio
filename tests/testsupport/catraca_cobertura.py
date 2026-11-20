@@ -47,7 +47,8 @@ GRUPOS = {
     # 25.9, T2: a edição pelo teclado (estado, teclas abstratas, efeitos e a curva da seta segurada). Também sem widgets. T3a: e o que
     # grava no mapa o que ela decidiu (teclado_aplicar), a tradução da tecla do Qt (teclado_teclas, que recebe o Qt
     # injetado) e a ligação do controlador com uma porta (teclado_ligacao); a porta de verdade, com Qt, é da interface (teclado_ui).
-    "teclado": ("teclado_edicao", "teclado_aplicar", "teclado_teclas", "teclado_ligacao"),
+    # T3b: e o comando novo pelo Insert (teclado_novo: o seletor de tipo e a ficha do provisório), também sem Qt.
+    "teclado": ("teclado_edicao", "teclado_aplicar", "teclado_teclas", "teclado_ligacao", "teclado_novo"),
     "interface": ("app", "ativacao_ui", "command_editor", "main_window", "overlays", "teclado_ui", "timeline", "tutorial"),
 }
 IGNORADOS = frozenset({"__init__"})
