@@ -1,11 +1,12 @@
-"""Gravar no mapa o que a edição pelo teclado decidiu (25.9, T3a). Lógica pura, sem Qt.
+"""Gravar no mapa o que a edição pelo teclado decidiu (25.9, T3a e T3b). Lógica pura, sem Qt.
 
-Ficha: md/FICHA_TECLADO_T3_25_9.md (T3-6 e T3-13). Testes: tests/unit/test_teclado_aplicar.py e, contra a barra lateral de verdade,
-tests/gui/test_teclado_aplicar_simetria.py.
+Ficha: md/FICHA_TECLADO_T3_25_9.md (T3-6 e T3-13) e md/FICHA_TECLADO_T3B_25_9.md (T3b-4 a T3b-7 e T3b-12). Testes:
+tests/unit/test_teclado_aplicar.py e, contra a barra lateral de verdade, tests/gui/test_teclado_aplicar_simetria.py e
+tests/gui/test_teclado_novo_simetria.py.
 
 O controlador (`teclado_edicao.py`) decide *o que* mudar e devolve um efeito (`AplicarAlvo`, `AplicarTexto`, `AplicarTempo`,
 `AplicarEspera`); a janela marca a linha com `marcar` quando a edição começa e chama `aplicar_alvo`, `aplicar_texto`, `aplicar_tempo` ou
-`aplicar_espera` quando ela termina. Estas quatro são as únicas que mexem no mapa. Regras:
+`aplicar_espera` quando ela termina. Estas quatro, mais as três do comando novo (abaixo), são as únicas que mexem no mapa. Regras:
 
 - **as da barra lateral** (`CommandDialog.result_command`): a tecla em maiúsculas, o botão em minúsculas (como o motor o compara), o texto
   com a duração recalculada por `calculate_text_duration`. A barra reescreve o comando inteiro; aqui só muda o campo editado;
@@ -16,15 +17,24 @@ O controlador (`teclado_edicao.py`) decide *o que* mudar e devolve um efeito (`A
 - **o processo esperado de um programa** (`wait_process`) acompanha o programa só quando era o dele: ver `aplicar_alvo`.
 
 `Resultado.mensagem` é a frase de uma recusa (vai para a barra de status); `Resultado.aviso` é um complemento de uma gravação que deu certo.
+
+**O comando novo (T3b).** `novo_comando` é a fábrica: monta o comando com os campos que a barra lateral grava, sem tocar o mapa (uma só
+verdade sobre "o que é um comando novo de tecla"). `criar_provisorio` o põe no mapa **desativado** (F49: a execução o ignora) e **válido**
+(`Command.validate()` não olha `enabled`, então um provisório inválido derrubaria qualquer outro salvamento); `confirmar_provisorio` o
+ativa; `remover_provisorio` o tira e deixa o mapa IDÊNTICO ao de antes (Esc, descarte, erro). O contrato entre criar e confirmar: só se
+grava o conteúdo (`aplicar_alvo`, `aplicar_texto`). A espera e o tempo mexeriam nos outros comandos, e o Esc não os desfaria.
+`resumo_do_comando` (só lê) é a frase que a barra de status mostra quando o comando é criado: "tecla Q", "abrir notepad.exe".
 """
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from pathlib import PureWindowsPath
 
-from .core import MOUSE_BUTTON_NAMES, AutomationMap, InputType, calculate_text_duration, normalized_app_target
-from .teclado_edicao import TETO, formatar_segundos, linha_info_de
+from . import core
+from .core import MOUSE_BUTTON_NAMES, ActionType, AutomationMap, Command, InputType, calculate_text_duration, normalized_app_target
+from .teclado_edicao import TETO, formatar_segundos, linha_info_de, rotulo_do_botao
 
 MENSAGEM_MUDOU = "O comando mudou enquanto você editava: nada foi gravado."
 _SEM_ALVO = "Este comando não tem tecla, botão nem programa para trocar aqui. Nada foi gravado."
@@ -37,6 +47,17 @@ _TEXTO_VAZIO = "O texto não pode ficar vazio. Nada foi gravado."
 _TEMPO_INVALIDO = f"O tempo apertado vai de 0,001 s a {TETO:g} s. Nada foi gravado."
 _ESPERA_INVALIDA = "A espera precisa ser um número. Nada foi gravado."
 _CASAS = 3  # o tempo apertado é sempre em milissegundos (teclado_edicao.RESOLUCAO)
+_NOVO_INVALIDO = "O comando novo não ficou válido ({motivo}). Nada foi criado."
+_ID_DO_COMANDO = re.compile(r"^\[[^\]]*\]\s*")  # o "[cmd_000012] " que abre as mensagens do `Command.validate()`
+_RESUMO_MAX = 30
+
+# Os padrões do comando novo, os mesmos da barra lateral (ficha do T3b, seção 5). O que muda de um comando provisório para o definitivo
+# é só o conteúdo que o dono escolhe: a tecla, o botão, o texto e o programa são trocados pelas gravações abaixo.
+TECLA_PADRAO = "A"
+BOTAO_PADRAO = "left"
+TEXTO_PADRAO = "(novo texto)"  # o editor do texto abre VAZIO; este texto só existe para o provisório ser válido
+DURACAO_PADRAO = 0.1           # o tempo apertado: a caixa "Duração" da barra lateral nasce com 0,1
+TIPOS_DO_NOVO = (InputType.KEY, InputType.MOUSE_BUTTON, InputType.TEXT, InputType.APP_OPEN)
 
 
 @dataclass(frozen=True)
@@ -200,3 +221,102 @@ def aplicar_espera(mapa: AutomationMap, marca: Marca, valor) -> Resultado:
     except ValueError:  # o modelo recusa antes de mudar qualquer coisa
         return _recusar(f"A espera mínima aqui é {formatar_segundos(minimo)}: abaixo disso um comando começaria antes do instante 0. Nada foi gravado.")
     return _OK
+
+
+# ------------------------------------------------------------------------------------------------ o comando novo (T3b)
+def novo_comando(tipo: InputType, inicio: float = 0.0, programa: str = "") -> Command:
+    """O comando novo de um dos quatro tipos de uma tecla (`TIPOS_DO_NOVO`), ATIVADO, com os campos que a barra lateral grava
+    (`CommandDialog.result_command` sobre um `Command()` novo). Não toca em mapa nenhum.
+
+    Os padrões de sincronização (`wait_stable_ms`, `wait_after_open`) são lidos de `core` NA HORA: o dono os configura, e a barra lateral
+    também os lê cada vez que abre. O aplicativo nasce sem processo esperado, como o da barra lateral quando se escolhe o programa na lista
+    (o motor, então, espera o processo do próprio programa: `build_timeline`).
+
+    ValueError: tipo fora dos quatro (mover, rolar e esperar precisam de posição, direção ou condição e ficam na barra lateral), início que
+    não é um instante (negativo, NaN, infinito) e aplicativo sem programa ou sem nome de arquivo."""
+    if tipo not in TIPOS_DO_NOVO:
+        raise ValueError(f"o teclado não cria comando do tipo {tipo!r}")
+    instante = _numero(inicio)
+    if instante is None or instante < 0:
+        raise ValueError(f"início inválido para um comando novo: {inicio!r}")
+    comando = Command(type=tipo, action=ActionType.PRESS_AND_RELEASE, start=instante, delay=0.0, delay_suggested=0.0,
+                      wait_stable_ms=core.APP_STABLE_DEFAULT_MS, wait_after_open=core.APP_AFTER_OPEN_DEFAULT)
+    if tipo == InputType.KEY:
+        comando.target, comando.duration = TECLA_PADRAO, DURACAO_PADRAO
+    elif tipo == InputType.MOUSE_BUTTON:
+        comando.target, comando.duration = BOTAO_PADRAO, DURACAO_PADRAO
+    elif tipo == InputType.TEXT:
+        comando.text = TEXTO_PADRAO
+        comando.duration = calculate_text_duration(TEXTO_PADRAO)
+    else:
+        alvo = normalized_app_target(programa).strip()
+        if not nome_do_processo(alvo):
+            raise ValueError("o comando de abrir aplicativo precisa de um programa com nome de arquivo")
+        comando.target = alvo
+    return comando
+
+
+def criar_provisorio(mapa: AutomationMap, indice: int, tipo: InputType, programa: str = "") -> Marca:
+    """Põe no mapa, na posição `indice` (de 0 a `len(mapa.commands)`; o "no fim" é o tamanho da lista), o comando novo DESATIVADO, e devolve a
+    marca dele. Desativado (F49), a execução, o teste e a pré-visualização o ignoram; válido, `mapa.validate()` não ganha erro por causa dele.
+
+    O início é o fim do comando anterior da lista (`effective_end`, ativado ou não), e 0 na primeira posição: a regra da barra lateral
+    (`_show_command_sidebar`, em main_window.py). Ninguém é empurrado. IndexError: posição fora do mapa (o negativo do Python não vale);
+    ValueError: as da fábrica. Nos dois casos o mapa não é tocado."""
+    total = len(mapa.commands)
+    if not 0 <= indice <= total:
+        raise IndexError(f"posição {indice} fora do mapa (de 0 a {total})")
+    inicio = mapa.commands[indice - 1].effective_end if indice > 0 else 0.0
+    comando = novo_comando(tipo, inicio, programa)       # recusa antes de tocar o mapa
+    comando.enabled = False
+    mapa.insert_command(comando, indice)
+    return marcar(mapa, indice)                           # a marca é o que o mapa diz do comando que acabou de entrar
+
+
+def confirmar_provisorio(mapa: AutomationMap, marca: Marca) -> Resultado:
+    """Ativa o comando provisório: é o momento em que ele passa a existir de verdade. Tudo ou nada, como as gravações: confere a marca
+    (índice, id e tipo), recusa o comando que já está ativado (não é mais o provisório) e o que o modelo não valida, e só então o ativa.
+    A recusa deixa o comando desativado e o mapa como estava; quem chamou o remove (`remover_provisorio`)."""
+    recusa = _conferir(mapa, marca)
+    if recusa is not None:
+        return recusa
+    comando = mapa.commands[marca.indice]
+    if comando.enabled:
+        return _recusar(MENSAGEM_MUDOU)
+    erros = comando.validate()
+    if erros:
+        motivo = _ID_DO_COMANDO.sub("", str(erros[0])).strip().rstrip(".")
+        return _recusar(_NOVO_INVALIDO.format(motivo=motivo))
+    comando.enabled = True
+    return _OK
+
+
+def remover_provisorio(mapa: AutomationMap, marca: Marca) -> bool:
+    """Tira do mapa o comando provisório e devolve True; False se não há o que tirar. Procura pelo ID, não pelo índice (a lista pode ter
+    mudado depois da marca), e só remove o que ainda está desativado e é do tipo da marca: o comando já confirmado é de verdade, e um Esc
+    que chegue tarde não pode apagá-lo. Remove só ele e não compacta o tempo (`remove_commands` puxaria os seguintes para trás): o mapa
+    volta idêntico ao de antes de `criar_provisorio`."""
+    for posicao, comando in enumerate(mapa.commands):
+        if comando.id == marca.id and comando.type == marca.tipo and not comando.enabled:
+            del mapa.commands[posicao]
+            return True
+    return False
+
+
+def _curto(texto) -> str:
+    linha = " ".join(str(texto or "").split())
+    return linha if len(linha) <= _RESUMO_MAX else linha[:_RESUMO_MAX] + "…"
+
+
+def resumo_do_comando(comando: Command) -> str:
+    """A frase curta de um comando para a barra de status ("tecla Q", "clique do botão direito", "texto «olá»", "abrir notepad.exe").
+    Só lê. O texto vira uma linha só (espaços e quebras juntados) e passa de 30 caracteres com "…"."""
+    if comando.type == InputType.KEY:
+        return f"tecla {comando.target}"
+    if comando.type == InputType.MOUSE_BUTTON:
+        return f"clique do botão {rotulo_do_botao(comando.target)}"
+    if comando.type == InputType.TEXT:
+        return f"texto «{_curto(comando.text)}»"
+    if comando.type == InputType.APP_OPEN:
+        return f"abrir {nome_do_processo(comando.target) or normalized_app_target(comando.target)}"
+    return "comando"

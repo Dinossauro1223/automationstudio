@@ -11,18 +11,26 @@ Ficha: md/FICHA_TECLADO_T3_25_9.md (decisões T3-6 e T3-13). O controlador (`tec
 - **antes de gravar, confere** que o comando ainda é o mesmo da hora em que a linha foi marcada (índice, id e tipo): se a lista mudou por
   outro caminho no meio da edição, não grava no comando errado.
 
+A segunda metade do arquivo é do T3b (md/FICHA_TECLADO_T3B_25_9.md): o COMANDO NOVO. A fábrica (`novo_comando`) monta o comando com os
+campos que a barra lateral grava; o provisório (`criar_provisorio`) o põe no mapa DESATIVADO, para a execução o ignorar até a confirmação;
+`confirmar_provisorio` o ativa e `remover_provisorio` devolve o mapa IDÊNTICO ao de antes. A simetria com a barra lateral de verdade está
+em tests/gui/test_teclado_novo_simetria.py.
+
 Lógica pura, sem Qt: roda aqui com os três mapas reais do dono como acessório fixo.
 """
 from __future__ import annotations
 
 import copy
+import random
 
 import pytest
 
 from automationstudio import core
-from automationstudio.core import MOUSE_BUTTON_NAMES, ActionType, AutomationMap, Command, InputType, calculate_text_duration, map_from_json
-from automationstudio.teclado_aplicar import (MENSAGEM_MUDOU, Marca, Resultado, aplicar_alvo, aplicar_espera, aplicar_tempo,
-                                              aplicar_texto, marcar, nome_do_processo)
+from automationstudio.core import (MOUSE_BUTTON_NAMES, ActionType, AutomationMap, Command, InputType, build_timeline, calculate_text_duration,
+                                   map_from_json)
+from automationstudio.teclado_aplicar import (BOTAO_PADRAO, DURACAO_PADRAO, MENSAGEM_MUDOU, TECLA_PADRAO, TEXTO_PADRAO, TIPOS_DO_NOVO, Marca,
+                                              Resultado, aplicar_alvo, aplicar_espera, aplicar_tempo, aplicar_texto, confirmar_provisorio,
+                                              criar_provisorio, marcar, nome_do_processo, novo_comando, remover_provisorio, resumo_do_comando)
 from automationstudio.teclado_edicao import TETO, formatar_segundos, linha_info_de
 
 MAPAS = ["Click genshin", "Exemplo — Primeira automação", "Flins combo"]
@@ -594,3 +602,515 @@ def test_a_espera_conta_a_partir_do_anterior_da_lista_mesmo_desativado_e_empurra
     assert [c.start for c in mapa.commands] == pytest.approx([0.0, 1.75, 2.45])
     assert [c.enabled for c in mapa.commands] == [False, True, False]
     assert mapa.validate() == []
+
+
+# ================================================================================================ T3b: o comando novo
+# Ficha: md/FICHA_TECLADO_T3B_25_9.md (decisões T3b-4 a T3b-7 e T3b-12). Três peças, todas sem Qt: a FÁBRICA (`novo_comando`), o PROVISÓRIO
+# (`criar_provisorio`: no mapa, desativado e válido) e as duas saídas (`confirmar_provisorio` ativa; `remover_provisorio` devolve o mapa idêntico).
+NOVOS = [K, B, T, A]
+IDS_NOVOS = ["tecla", "botao", "texto", "aplicativo"]
+PROGRAMA = "notepad.exe"
+
+
+def _especifico(tipo) -> dict:
+    """O que a barra lateral grava num comando novo de cada tipo (ficha do T3b, seção 2, item 3), escrito aqui por extenso e NÃO importado do
+    módulo: se alguém mudar um padrão de lá sem querer, o teste enxerga. A duração do texto é função do intervalo por caractere, que o conftest
+    zera em todo teste (nenhum teste dorme digitando): quem a confere fixa o intervalo antes (`core.set_runtime_defaults`)."""
+    return {
+        K: dict(target="A", text="", duration=0.1),
+        B: dict(target="left", text="", duration=0.1),
+        T: dict(target="", text="(novo texto)", duration=calculate_text_duration("(novo texto)")),
+        A: dict(target=PROGRAMA, text="", duration=0.0),
+    }[tipo]
+
+
+def _novo(tipo, inicio=0.0) -> Command:
+    return novo_comando(tipo, inicio, PROGRAMA if tipo == A else "")
+
+
+def _provisorio(mapa: AutomationMap, indice: int, tipo) -> Marca:
+    return criar_provisorio(mapa, indice, tipo, PROGRAMA if tipo == A else "")
+
+
+def _ids(mapa: AutomationMap) -> list[str]:
+    return [c.id for c in mapa.commands]
+
+
+def _sem_id(comando: Command) -> dict:
+    return {campo: valor for campo, valor in comando.to_dict().items() if campo != "id"}
+
+
+def _intruso() -> Command:
+    """Um comando que entra na lista por outro caminho no meio da criação (o editor da tabela, o desfazer...)."""
+    return Command(id="intruso", type=K, target="Z", start=0.0)
+
+
+# ------------------------------------------------------------------------------------------------ a fábrica
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+def test_a_fabrica_monta_o_comando_novo_com_todos_os_campos_que_a_barra_lateral_grava(tipo):
+    """Campo por campo, o que `CommandDialog.result_command` grava num comando novo. Tudo o que não está em `_especifico` fica no
+    padrão do modelo (descrição, grupo, condições, posição, rolagem...): a comparação é do `to_dict()` inteiro."""
+    core.set_runtime_defaults(text_char_interval=0.01)
+    novo = _novo(tipo, 2.5)
+    esperado = Command(id=novo.id, type=tipo, action=ActionType.PRESS_AND_RELEASE, start=2.5, delay=0.0, delay_suggested=0.0,
+                       wait_stable_ms=core.APP_STABLE_DEFAULT_MS, wait_after_open=core.APP_AFTER_OPEN_DEFAULT, **_especifico(tipo))
+    assert novo.to_dict() == esperado.to_dict()
+    if tipo == T:
+        assert novo.duration == pytest.approx(0.12), "12 caracteres de \"(novo texto)\" a 0,01 s cada: a duração é calculada, como na barra lateral"
+    assert novo.type is tipo
+    assert novo.enabled is True, "a fábrica monta o comando FINAL; quem o deixa provisório é `criar_provisorio`"
+    assert novo.validate() == []
+
+
+def test_os_padroes_do_comando_novo_sao_os_da_ficha():
+    assert (TECLA_PADRAO, BOTAO_PADRAO, TEXTO_PADRAO, DURACAO_PADRAO) == ("A", "left", "(novo texto)", 0.1)
+    assert BOTAO_PADRAO in MOUSE_BUTTON_NAMES
+    assert TIPOS_DO_NOVO == (K, B, T, A)
+
+
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+def test_a_fabrica_le_os_padroes_do_nucleo_na_hora_e_nao_na_importacao(monkeypatch, tipo):
+    """A barra lateral lê `core.APP_STABLE_DEFAULT_MS` e `core.APP_AFTER_OPEN_DEFAULT` cada vez que abre (o dono os configura em
+    Configurações). Um valor copiado quando o módulo é importado daria sempre o de fábrica."""
+    monkeypatch.setattr(core, "APP_STABLE_DEFAULT_MS", 1750)
+    monkeypatch.setattr(core, "APP_AFTER_OPEN_DEFAULT", 0.65)
+    novo = _novo(tipo)
+    assert (novo.wait_stable_ms, novo.wait_after_open) == (1750, 0.65)
+    monkeypatch.setattr(core, "APP_STABLE_DEFAULT_MS", 400)
+    assert _novo(tipo).wait_stable_ms == 400
+
+
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+def test_o_inicio_do_comando_novo_e_o_que_o_chamador_passou(tipo):
+    assert _novo(tipo, 3.25).start == 3.25
+    assert _novo(tipo).start == 0.0
+
+
+@pytest.mark.parametrize("inicio", [-0.5, float("nan"), float("inf"), float("-inf"), None, "abc"],
+                         ids=["negativo", "nan", "infinito", "menos-infinito", "nada", "texto"])
+def test_inicio_que_nao_e_um_instante_valido_e_erro(inicio):
+    """O `Command.validate()` recusa o início negativo, e um NaN passaria por toda comparação da linha do tempo sem ninguém ver."""
+    with pytest.raises(ValueError):
+        novo_comando(K, inicio)
+
+
+@pytest.mark.parametrize("tipo", [M, InputType.MOUSE_SCROLL, W], ids=["mover", "rolar", "esperar"])
+def test_a_fabrica_so_faz_os_quatro_tipos_de_uma_tecla(tipo):
+    """Mover, rolar e esperar precisam de posição, direção ou condição: ficam na barra lateral (decisão T3b-10)."""
+    with pytest.raises(ValueError):
+        novo_comando(tipo, 0.0, PROGRAMA)
+
+
+def test_o_programa_do_aplicativo_novo_vai_sem_aspas_nem_espacos_nas_pontas():
+    assert novo_comando(A, 0.0, '  "C:\\Program Files\\App\\app.exe"  ').target == "C:\\Program Files\\App\\app.exe"
+
+
+@pytest.mark.parametrize("programa", ["", "   ", '""', None, "C:\\", "."], ids=["vazio", "espacos", "so-aspas", "nada", "raiz-do-disco", "ponto"])
+def test_aplicativo_novo_sem_programa_ou_sem_nome_de_arquivo_e_erro(programa):
+    """A mesma regra da troca de programa (`aplicar_alvo`): o comando de abrir aplicativo só existe com um programa de verdade."""
+    with pytest.raises(ValueError):
+        novo_comando(A, 0.0, programa)
+
+
+@pytest.mark.parametrize("tipo", [K, B, T], ids=["tecla", "botao", "texto"])
+def test_o_programa_so_vale_no_aplicativo(tipo):
+    assert _sem_id(novo_comando(tipo, 0.0, "calc.exe")) == _sem_id(novo_comando(tipo, 0.0))
+
+
+def test_o_aplicativo_novo_nasce_sem_processo_esperado_e_o_motor_espera_o_proprio_programa():
+    """A barra lateral deixa o processo esperado vazio quando o programa é escolhido na lista, e o motor, nesse caso, espera o processo do
+    PRÓPRIO programa (`build_timeline`: `wait_process or target`). Por isso o comando novo também sai vazio: criar uma espera que a barra
+    não cria seria uma segunda verdade sobre "o que é um aplicativo novo"."""
+    mapa = AutomationMap(name="Um", commands=[])
+    marca = criar_provisorio(mapa, 0, A, "C:\\Windows\\notepad.exe")
+    assert mapa.commands[0].wait_process == ""
+    _sucesso(confirmar_provisorio(mapa, marca))
+    abertura = [e for e in build_timeline(mapa) if e.kind == core.EventKind.APP_OPEN]
+    assert [e.wait_process for e in abertura] == ["C:\\Windows\\notepad.exe"]
+
+
+def test_cada_comando_novo_tem_um_id_proprio():
+    assert len({_novo(K).id for _ in range(50)}) == 50
+
+
+# ------------------------------------------------------------------------------------------------ o provisório
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+@pytest.mark.parametrize("indice", list(range(9)))
+def test_o_provisorio_entra_na_posicao_pedida_e_os_outros_comandos_nao_se_mexem(tipo, indice):
+    mapa = _misto()
+    antes = _foto(mapa)
+    marca = _provisorio(mapa, indice, tipo)
+    assert marca == Marca(indice=indice, id=mapa.commands[indice].id, tipo=tipo)
+    assert marca == marcar(mapa, indice)
+    assert marca.id not in [c["id"] for c in antes]
+    assert len(mapa.commands) == len(antes) + 1
+    depois = _foto(mapa)
+    assert depois[:indice] == antes[:indice]
+    assert depois[indice + 1:] == antes[indice:], "ninguém é empurrado nem alterado (a barra lateral também não empurra)"
+
+
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+def test_o_provisorio_nasce_desativado_e_valido_e_o_mapa_nao_ganha_erro(tipo):
+    mapa = _misto()
+    erros = mapa.validate()
+    marca = _provisorio(mapa, 3, tipo)
+    novo = mapa.commands[marca.indice]
+    assert novo.enabled is False
+    assert novo.validate() == [], "o `Command.validate()` não olha `enabled`: um provisório inválido derrubaria qualquer outro salvamento"
+    assert mapa.validate() == erros
+
+
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+@pytest.mark.parametrize("indice", [0, 3, 8], ids=["comeco", "meio", "fim"])
+def test_o_provisorio_nao_entra_na_execucao_nem_no_fim_do_mapa(tipo, indice):
+    """O ponto de ser desativado (F49): mesmo que alguém aperte ▶ no meio da edição, a execução não vê o comando."""
+    mapa = _misto()
+    eventos, fim, total = build_timeline(mapa), mapa.latest_end(), mapa.total_duration()
+    marca = _provisorio(mapa, indice, tipo)
+    assert build_timeline(mapa) == eventos
+    assert all(e.command_id != marca.id for e in build_timeline(mapa))
+    assert (mapa.latest_end(), mapa.total_duration()) == (fim, total)
+
+
+@pytest.mark.parametrize("indice, esperado", [(0, 0.0), (1, 0.2), (2, 0.6), (3, 1.03), (4, 2.6), (5, 3.0), (6, 3.5), (7, 4.0), (8, 4.5)],
+                         ids=["comeco", "depois-da-tecla", "depois-do-botao", "depois-do-texto", "depois-do-aplicativo", "depois-do-mover",
+                              "depois-da-espera", "depois-da-tecla-so-aperta", "fim"])
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+def test_o_inicio_do_provisorio_e_o_fim_do_comando_anterior_como_na_barra_lateral(tipo, indice, esperado):
+    """`commands[i-1].effective_end` (a barra lateral: `_show_command_sidebar`, em main_window.py). É o FIM do anterior (a tecla E termina em
+    0,2), e não o fim mais o atraso (0,25): o atraso é só uma sugestão do editor e não move o início. O primeiro lugar começa em 0."""
+    core.set_runtime_defaults(text_char_interval=0.01)     # o texto "olá" termina 0,03 s depois de começar
+    mapa = _misto()
+    marca = _provisorio(mapa, indice, tipo)
+    assert mapa.commands[marca.indice].start == pytest.approx(esperado)
+
+
+def test_o_inicio_vale_mesmo_com_o_anterior_desativado():
+    """O horário de um desativado continua o dele (F49): o provisório vem depois dele na lista, então começa onde ele termina."""
+    mapa = _misto()
+    mapa.set_commands_enabled({"b1"}, False)
+    marca = _provisorio(mapa, 2, K)
+    assert mapa.commands[marca.indice].start == pytest.approx(0.6)
+
+
+def test_o_provisorio_e_a_confirmacao_nao_mudam_o_estado_dos_vizinhos_desativados():
+    mapa = _misto()
+    mapa.set_commands_enabled({"b1", "x1"}, False)
+    antes = [c.enabled for c in mapa.commands]
+    marca = _provisorio(mapa, 2, T)                       # entre os dois desativados
+    assert [c.enabled for c in mapa.commands] == antes[:2] + [False] + antes[2:]
+    _sucesso(confirmar_provisorio(mapa, marca))
+    assert [c.enabled for c in mapa.commands] == antes[:2] + [True] + antes[2:]
+
+
+def test_num_mapa_vazio_o_provisorio_e_o_primeiro_e_comeca_em_zero():
+    mapa = AutomationMap(name="Vazio", commands=[])
+    marca = _provisorio(mapa, 0, K)
+    assert marca.indice == 0 and len(mapa.commands) == 1
+    assert mapa.commands[0].start == 0.0
+    assert mapa.latest_end() == 0.0
+
+
+@pytest.mark.parametrize("indice", [-1, 9, 99], ids=["negativo", "depois-do-fim", "longe"])
+def test_indice_fora_do_mapa_e_erro_e_nada_muda(indice):
+    """O -1 de "no fim" é do chamador (a janela o resolve para o tamanho da lista); aqui o índice negativo do Python não vale em silêncio."""
+    mapa = _misto()
+    antes = _foto(mapa)
+    with pytest.raises(IndexError):
+        _provisorio(mapa, indice, K)
+    assert _foto(mapa) == antes
+
+
+@pytest.mark.parametrize("tipo, programa", [(M, ""), (InputType.MOUSE_SCROLL, ""), (W, ""), (A, ""), (A, "C:\\")],
+                         ids=["mover", "rolar", "esperar", "aplicativo-sem-programa", "aplicativo-sem-arquivo"])
+def test_tipo_invalido_ou_aplicativo_sem_programa_e_erro_antes_de_tocar_o_mapa(tipo, programa):
+    mapa = _misto()
+    antes = _foto(mapa)
+    with pytest.raises(ValueError):
+        criar_provisorio(mapa, 2, tipo, programa)
+    assert _foto(mapa) == antes
+
+
+# ------------------------------------------------------------------------------------------------ confirmar
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+@pytest.mark.parametrize("indice", [0, 4, 8], ids=["comeco", "meio", "fim"])
+def test_confirmar_ativa_o_comando_e_mais_nada_muda(tipo, indice):
+    mapa = _misto()
+    erros = mapa.validate()
+    marca = _provisorio(mapa, indice, tipo)
+    antes = _foto(mapa)
+    _sucesso(confirmar_provisorio(mapa, marca))
+    assert _mudou(antes, _foto(mapa)) == {(indice, "enabled"): (False, True)}
+    assert mapa.validate() == erros
+
+
+def test_depois_de_confirmado_o_comando_entra_na_execucao_e_no_fim_do_mapa():
+    mapa = _misto()
+    marca = _provisorio(mapa, 8, K)
+    fim = mapa.latest_end()
+    assert all(e.command_id != marca.id for e in build_timeline(mapa))
+    _sucesso(confirmar_provisorio(mapa, marca))
+    assert any(e.command_id == marca.id for e in build_timeline(mapa))
+    assert mapa.latest_end() == pytest.approx(4.6), "a tecla nova começa onde a última termina (4,5) e fica 0,1 s apertada"
+    assert mapa.latest_end() > fim
+
+
+def test_confirmar_recusa_quando_a_lista_mudou_e_o_provisorio_continua_desativado():
+    mapa = _misto()
+    marca = _provisorio(mapa, 2, K)
+    mapa.insert_command(_intruso(), 0)
+    antes = _foto(mapa)
+    resultado = confirmar_provisorio(mapa, marca)
+    _recusa(mapa, antes, resultado)
+    assert resultado.mensagem == MENSAGEM_MUDOU
+    assert [c.enabled for c in mapa.commands].count(False) == 1
+
+
+def test_confirmar_recusa_o_comando_de_outro_tipo():
+    mapa = _misto()
+    marca = _provisorio(mapa, 2, K)
+    antes = _foto(mapa)
+    resultado = confirmar_provisorio(mapa, Marca(indice=marca.indice, id=marca.id, tipo=B))
+    _recusa(mapa, antes, resultado)
+    assert resultado.mensagem == MENSAGEM_MUDOU
+
+
+def test_confirmar_recusa_a_linha_que_nao_existe_mais():
+    mapa = _misto()
+    marca = _provisorio(mapa, 8, K)
+    mapa.commands.pop()                                    # outro caminho apagou o último
+    antes = _foto(mapa)
+    _recusa(mapa, antes, confirmar_provisorio(mapa, marca))
+
+
+def test_confirmar_nao_aceita_indice_negativo_mesmo_que_o_provisorio_seja_o_ultimo():
+    mapa = _misto()
+    marca = _provisorio(mapa, 8, K)
+    antes = _foto(mapa)
+    _recusa(mapa, antes, confirmar_provisorio(mapa, Marca(indice=-1, id=marca.id, tipo=K)))
+
+
+def test_confirmar_duas_vezes_a_segunda_e_recusada_e_nada_muda():
+    mapa = _misto()
+    marca = _provisorio(mapa, 3, T)
+    _sucesso(confirmar_provisorio(mapa, marca))
+    antes = _foto(mapa)
+    resultado = confirmar_provisorio(mapa, marca)
+    _recusa(mapa, antes, resultado)
+    assert resultado.mensagem == MENSAGEM_MUDOU, "um comando já ativado não é mais o provisório"
+
+
+@pytest.mark.parametrize("tipo, estragar, trecho", [
+    (K, lambda c: setattr(c, "target", ""), "sem tecla"),
+    (B, lambda c: setattr(c, "target", "x9"), "desconhecido"),
+    (T, lambda c: setattr(c, "text", ""), "sem conteúdo"),
+    (A, lambda c: setattr(c, "target", ""), "sem o programa"),
+], ids=IDS_NOVOS)
+def test_confirmar_recusa_conteudo_invalido_diz_por_que_e_nada_muda(tipo, estragar, trecho):
+    """Não acontece pelo caminho normal (as gravações já recusam o vazio), mas é a rede de segurança do "tudo ou nada": o comando que a
+    validação do modelo recusaria nunca é ativado. A frase leva o motivo do modelo, sem o `[id]` que não diz nada a quem usa o teclado."""
+    mapa = _misto()
+    marca = _provisorio(mapa, 3, tipo)
+    estragar(mapa.commands[marca.indice])
+    antes = _foto(mapa)
+    resultado = confirmar_provisorio(mapa, marca)
+    _recusa(mapa, antes, resultado)
+    assert trecho in resultado.mensagem
+    assert "Nada foi criado" in resultado.mensagem
+    assert "[" not in resultado.mensagem and "cmd_" not in resultado.mensagem
+
+
+# ------------------------------------------------------------------------------------------------ remover
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+@pytest.mark.parametrize("indice", list(range(9)))
+def test_criar_e_remover_devolve_o_mapa_identico(tipo, indice):
+    """É o Esc: nada do que o provisório fez fica, nem o horário dos outros. `remove_commands` com o padrão `compact=True` puxaria os
+    comandos seguintes para trás, e a comparação do `to_dict()` de todos os comandos enxerga isso."""
+    mapa = _misto()
+    antes = _foto(mapa)
+    marca = _provisorio(mapa, indice, tipo)
+    assert remover_provisorio(mapa, marca) is True
+    assert _foto(mapa) == antes
+
+
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+def test_remover_depois_de_editar_o_provisorio_tambem_devolve_o_mapa_identico(tipo):
+    mapa = _misto()
+    antes = _foto(mapa)
+    marca = _provisorio(mapa, 3, tipo)
+    if tipo == T:
+        _sucesso(aplicar_texto(mapa, marca, "um texto bem maior do que o padrão"))
+    else:
+        _sucesso(aplicar_alvo(mapa, marca, {K: "q", B: "right", A: "calc.exe"}[tipo]))
+    assert _foto(mapa) != antes
+    assert remover_provisorio(mapa, marca) is True
+    assert _foto(mapa) == antes
+
+
+def test_remover_acha_o_provisorio_pelo_id_quando_a_lista_mudou():
+    mapa = _misto()
+    marca = _provisorio(mapa, 5, K)
+    mapa.insert_command(_intruso(), 0)
+    assert mapa.commands[marca.indice].id != marca.id, "o índice da marca ficou velho"
+    assert remover_provisorio(mapa, marca) is True
+    assert _ids(mapa) == ["intruso", "t1", "b1", "x1", "a1", "m1", "w1", "t2", "t3"]
+
+
+def test_remover_so_remove_o_que_ainda_e_o_provisorio():
+    mapa = _misto()
+    marca = _provisorio(mapa, 2, K)
+    antes = _foto(mapa)
+    assert remover_provisorio(mapa, Marca(indice=marca.indice, id=marca.id, tipo=B)) is False, "o tipo não confere"
+    assert remover_provisorio(mapa, Marca(indice=marca.indice, id="nao-existe", tipo=K)) is False
+    assert _foto(mapa) == antes
+    _sucesso(confirmar_provisorio(mapa, marca))
+    confirmado = _foto(mapa)
+    assert remover_provisorio(mapa, marca) is False, "depois de confirmado o comando é de verdade: o Esc que chegar tarde não o apaga"
+    assert _foto(mapa) == confirmado
+
+
+def test_remover_duas_vezes_a_segunda_nao_faz_nada():
+    mapa = _misto()
+    antes = _foto(mapa)
+    marca = _provisorio(mapa, 4, T)
+    assert remover_provisorio(mapa, marca) is True
+    assert remover_provisorio(mapa, marca) is False
+    assert _foto(mapa) == antes
+
+
+# ------------------------------------------------------------------------------------------------ o fluxo inteiro com as gravações do T3a
+@pytest.mark.parametrize("tipo, valor, alvo", [(K, "q", "Q"), (B, "right", "right"), (A, "calc.exe", "calc.exe")], ids=["tecla", "botao", "aplicativo"])
+def test_editar_o_provisorio_e_confirmar_cria_o_comando_editado(tipo, valor, alvo):
+    mapa = _misto()
+    marca = _provisorio(mapa, 3, tipo)
+    _sucesso(aplicar_alvo(mapa, marca, valor))
+    assert mapa.commands[3].enabled is False, "editar não confirma"
+    _sucesso(confirmar_provisorio(mapa, marca))
+    final = mapa.commands[3]
+    esperado = Command(id=final.id, type=tipo, action=ActionType.PRESS_AND_RELEASE, start=final.start, delay=0.0, delay_suggested=0.0,
+                       wait_stable_ms=core.APP_STABLE_DEFAULT_MS, wait_after_open=core.APP_AFTER_OPEN_DEFAULT, **{**_especifico(tipo), "target": alvo})
+    assert final.to_dict() == esperado.to_dict()
+
+
+def test_editar_o_texto_do_provisorio_recalcula_a_duracao_e_confirmar_cria():
+    core.set_runtime_defaults(text_char_interval=0.05)
+    mapa = _misto()
+    marca = _provisorio(mapa, 3, T)
+    _sucesso(aplicar_texto(mapa, marca, "olá, mundo"))
+    _sucesso(confirmar_provisorio(mapa, marca))
+    final = mapa.commands[3]
+    assert (final.text, final.enabled) == ("olá, mundo", True)
+    assert final.duration == pytest.approx(0.5), "10 caracteres a 0,05 s"
+
+
+# ------------------------------------------------------------------------------------------------ o resumo da barra de status
+@pytest.mark.parametrize("comando, frase", [
+    (Command(type=K, target="Q"), "tecla Q"),
+    (Command(type=B, target="left"), "clique do botão esquerdo"),
+    (Command(type=B, target="right"), "clique do botão direito"),
+    (Command(type=B, target="middle"), "clique do botão do meio"),
+    (Command(type=B, target="x1"), "clique do botão lateral X1"),
+    (Command(type=B, target="x2"), "clique do botão lateral X2"),
+    (Command(type=T, text="olá"), "texto «olá»"),
+    (Command(type=A, target="C:\\Windows\\System32\\notepad.exe"), "abrir notepad.exe"),
+    (Command(type=A, target='"C:\\Program Files\\App\\app.exe"'), "abrir app.exe"),
+    (Command(type=A, target="calc"), "abrir calc"),
+], ids=["tecla", "botao-esquerdo", "botao-direito", "botao-do-meio", "lateral-1", "lateral-2", "texto", "aplicativo-com-caminho",
+        "aplicativo-com-aspas", "aplicativo-so-o-nome"])
+def test_o_resumo_do_comando_e_a_frase_da_barra_de_status(comando, frase):
+    assert resumo_do_comando(comando) == frase
+
+
+def test_o_resumo_do_texto_longo_e_cortado_e_o_de_varias_linhas_vira_uma_so():
+    assert resumo_do_comando(Command(type=T, text="x" * 30)) == "texto «" + "x" * 30 + "»"
+    assert resumo_do_comando(Command(type=T, text="x" * 31)) == "texto «" + "x" * 30 + "…»"
+    assert resumo_do_comando(Command(type=T, text="linha 1\nlinha 2\t fim")) == "texto «linha 1 linha 2 fim»"
+
+
+def test_o_resumo_de_um_tipo_fora_dos_quatro_e_generico_e_o_resumo_so_le():
+    espera = Command(type=W)
+    antes = espera.to_dict()
+    assert resumo_do_comando(espera) == "comando"
+    assert espera.to_dict() == antes
+
+
+# ------------------------------------------------------------------------------------------------ os mapas reais e a varredura
+@pytest.mark.parametrize("nome", MAPAS, ids=IDS_MAPAS)
+def test_nos_mapas_reais_o_provisorio_em_cada_posicao_nao_executa_nada_e_removido_deixa_o_mapa_identico(legacy_maps, nome):
+    mapa = map_from_json(legacy_maps[nome])
+    assert mapa.validate() == []
+    total = len(mapa.commands)
+    posicoes = list(range(total + 1)) if total <= 60 else sorted({0, 1, 2, total // 4, total // 2, 3 * total // 4, total - 2, total - 1, total})
+    antes, fim, eventos = _foto(mapa), mapa.latest_end(), build_timeline(mapa)
+    for indice in posicoes:
+        for tipo in NOVOS:
+            marca = _provisorio(mapa, indice, tipo)
+            assert mapa.commands[indice].enabled is False
+            assert mapa.validate() == []
+            assert mapa.latest_end() == fim
+            assert build_timeline(mapa) == eventos
+            assert remover_provisorio(mapa, marca) is True
+            assert _foto(mapa) == antes
+
+
+@pytest.mark.parametrize("nome", MAPAS, ids=IDS_MAPAS)
+def test_nos_mapas_reais_confirmar_cria_um_comando_valido_no_lugar_certo(legacy_maps, nome):
+    mapa = map_from_json(legacy_maps[nome])
+    total = len(mapa.commands)
+    posicoes = list(range(total + 1)) if total <= 60 else sorted({0, 1, total // 2, total - 1, total})
+    antes = _foto(mapa)
+    for indice in posicoes:
+        for tipo in NOVOS:
+            marca = _provisorio(mapa, indice, tipo)
+            _sucesso(confirmar_provisorio(mapa, marca))
+            novo = mapa.commands[indice]
+            assert novo.enabled is True and novo.id == marca.id
+            assert novo.start == (mapa.commands[indice - 1].effective_end if indice else 0.0)
+            assert mapa.validate() == []
+            assert len(mapa.commands) == total + 1
+            assert mapa.remove_command(marca.id) is True    # o que o Ctrl+Z faz: tirar o comando e nada mais
+            assert _foto(mapa) == antes
+
+
+def test_varredura_de_sequencias_o_mapa_e_o_de_antes_ou_o_de_antes_mais_o_confirmado():
+    """O contrato do provisório numa sequência longa e embaralhada (semente fixa): criar numa posição qualquer, editar o conteúdo com valores
+    bons e ruins, e terminar de um de três jeitos (confirmar, remover, ou a lista mudar no meio). Em todos, o mapa não ganha erro, **nenhum
+    provisório sobra** e o resultado é o de antes, ou o de antes mais o comando confirmado no lugar certo."""
+    rng = random.Random(20251119)
+    mapa = _misto()
+    erros = mapa.validate()
+    for _passo in range(400):
+        antes = _foto(mapa)
+        tipo = rng.choice(NOVOS)
+        indice = rng.randint(0, len(mapa.commands))
+        marca = _provisorio(mapa, indice, tipo)
+        for _ in range(rng.randint(0, 3)):
+            if tipo == K:
+                aplicar_alvo(mapa, marca, rng.choice(["q", "", "  ", "f5", "ç"]))
+            elif tipo == B:
+                aplicar_alvo(mapa, marca, rng.choice(["right", "x9", "middle", ""]))
+            elif tipo == T:
+                aplicar_texto(mapa, marca, rng.choice(["olá", "", "x" * 50]))
+            else:
+                aplicar_alvo(mapa, marca, rng.choice(["calc.exe", "", "C:\\", '"C:\\a b\\c.exe"']))
+        desfecho = rng.choice(["confirma", "remove", "lista-mudou"])
+        if desfecho == "confirma":
+            _sucesso(confirmar_provisorio(mapa, marca))
+            depois = _foto(mapa)
+            assert depois[:indice] == antes[:indice] and depois[indice + 1:] == antes[indice:]
+            assert mapa.commands[indice].enabled is True
+            if len(mapa.commands) > 14:                    # mantém o mapa pequeno: desfaz o que acabou de criar
+                assert mapa.remove_command(marca.id) is True
+                assert _foto(mapa) == antes
+        elif desfecho == "remove":
+            assert remover_provisorio(mapa, marca) is True
+            assert _foto(mapa) == antes
+        else:
+            mapa.insert_command(_intruso(), 0)
+            recusa = confirmar_provisorio(mapa, marca)
+            assert recusa.ok is False and recusa.mensagem == MENSAGEM_MUDOU
+            assert remover_provisorio(mapa, marca) is True
+            assert mapa.remove_command("intruso") is True
+            assert _foto(mapa) == antes
+        assert all(c.enabled for c in mapa.commands), "nenhum provisório sobra"
+        assert mapa.validate() == erros
