@@ -262,3 +262,137 @@ def test_o_teclado_da_janela_nunca_abre_um_laco_aninhado():                     
 
 def test_o_teclado_da_janela_registra_os_erros_no_log_de_execucao():                                                       # T3-13
     assert _importa(TECLADO_UI.read_text(encoding="utf-8"), "core", "_append_runtime_log"), "teclado_ui.py não importa `_append_runtime_log` (erro de Qt sem rastro)"
+
+
+# ================================================================================================ T3b: o comando novo do Insert
+# Ficha: md/FICHA_TECLADO_T3B_25_9.md (seções 4 e 10). O comportamento é provado com o Qt de verdade em tests/gui/test_teclado_inserir_janela.py;
+# aqui ficam as ligações que um refatorador poderia desfazer sem nenhum teste de lógica perceber.
+def _chamadas_da(no) -> list[str]:
+    """TODAS as chamadas dentro de `no` (com repetição: `_chamadas` devolve um conjunto), "self._tabela.map_changed.emit" e afins."""
+    return [nome for sub in ast.walk(no) if (nome := _nome_da_chamada(sub)) is not None]
+
+
+def _avisos_da_janela(metodo) -> int:
+    """Quantas chamadas `....map_changed.emit(...)` o método tem: cada uma é um "o mapa mudou" para o arquivo e o histórico."""
+    return sum(1 for nome in _chamadas_da(metodo) if nome.endswith("map_changed.emit"))
+
+
+def _avisa_so_se(metodo, condicao: str) -> bool:
+    """TODA chamada `map_changed.emit` do método está no corpo de um `if` cujo teste cita `condicao`, e há pelo menos uma."""
+    protegidas = set()
+    for no in ast.walk(metodo):
+        if isinstance(no, ast.If) and condicao in ast.unparse(no.test):
+            for item in no.body:
+                protegidas.update(id(sub) for sub in ast.walk(item) if (_nome_da_chamada(sub) or "").endswith("map_changed.emit"))
+    todas = [id(sub) for sub in ast.walk(metodo) if (_nome_da_chamada(sub) or "").endswith("map_changed.emit")]
+    return bool(todas) and all(i in protegidas for i in todas)
+
+
+def _tem_o_with(metodo, contexto: str) -> bool:
+    """O método tem um `with <contexto>:` (o contexto escrito como no código, "self._numa_notificacao()")."""
+    return any(isinstance(no, ast.With) and any(ast.unparse(item.context_expr) == contexto for item in no.items) for no in ast.walk(metodo))
+
+
+_METODOS_SINTETICOS = '''
+class Janela:
+    def grava(self, marca):
+        if self._provisorio is None or self._provisorio.id != marca.id:
+            self._tabela.map_changed.emit("x")
+        self._tabela.refresh()
+
+    def avisa_sempre(self):
+        self._tabela.map_changed.emit("x")
+
+    def avisa_fora_do_if(self, marca):
+        if self._provisorio is None:
+            self._tabela.map_changed.emit("x")
+        self.outra.map_changed.emit("y")
+
+    def avisa_no_else(self, marca):
+        if self._provisorio is None:
+            pass
+        else:
+            self._tabela.map_changed.emit("x")
+
+    def avisa_duas_vezes(self):
+        self._tabela.map_changed.emit("x")
+        self._tabela.map_changed.emit("y")
+
+    def nao_avisa(self):
+        with self._numa_notificacao():
+            self._ligacao.selecao_mudou()
+        with self._outro():
+            pass
+'''
+
+
+def test_o_verificador_conta_os_avisos_e_ve_quando_so_o_provisorio_se_cala():
+    metodo = lambda nome: _metodo(_METODOS_SINTETICOS, "Janela", nome)  # noqa: E731
+    assert _avisos_da_janela(metodo("grava")) == 1 and _avisos_da_janela(metodo("avisa_duas_vezes")) == 2
+    assert _avisos_da_janela(metodo("nao_avisa")) == 0 and _avisos_da_janela(metodo("avisa_fora_do_if")) == 2
+    assert _avisa_so_se(metodo("grava"), "_provisorio")
+    assert not _avisa_so_se(metodo("grava"), "_outra_coisa"), "o `if` precisa falar da condição pedida"
+    assert not _avisa_so_se(metodo("avisa_sempre"), "_provisorio"), "um aviso sem `if` não está protegido"
+    assert not _avisa_so_se(metodo("avisa_fora_do_if"), "_provisorio"), "UM aviso desprotegido já basta para reprovar"
+    assert not _avisa_so_se(metodo("avisa_no_else"), "_provisorio"), "o `else` é o contrário da condição: não conta"
+    assert not _avisa_so_se(metodo("nao_avisa"), "_provisorio"), "sem nenhum aviso não há o que proteger: reprova, para o teste não passar no vazio"
+
+
+def test_o_verificador_ve_o_with():
+    metodo = _metodo(_METODOS_SINTETICOS, "Janela", "nao_avisa")
+    assert _tem_o_with(metodo, "self._numa_notificacao()") and _tem_o_with(metodo, "self._outro()")
+    assert not _tem_o_with(metodo, "self._numa_notificacao")   # o contexto é a CHAMADA
+    assert not _tem_o_with(_metodo(_METODOS_SINTETICOS, "Janela", "grava"), "self._numa_notificacao()")
+
+
+def test_a_porta_tem_os_cinco_metodos_do_comando_novo():                                                                      # T3b §4
+    porta = _metodos(LIGACAO.read_text(encoding="utf-8"), "Porta")
+    novos = {"posicao_do_novo", "criar_novo", "confirmar_novo", "remover_novo", "abrir_barra_de_novo"}
+    assert novos <= porta, f"a Porta não tem {sorted(novos - porta)}"
+    assert len(porta) == 26, f"a Porta tem {len(porta)} métodos, e a ficha do T3b fala em 26 (21 do T3a + 5): {sorted(porta)}"
+    assert novos <= _metodos(TECLADO_UI.read_text(encoding="utf-8"), "TecladoDaJanela"), "a janela do teclado não oferece os cinco métodos do comando novo"
+
+
+def test_so_a_confirmacao_do_comando_novo_avisa_a_janela():                                                                  # T3b-4
+    """Criar, gravar no provisório e remover não podem salvar nem entrar no histórico: só o `confirmar_novo` emite `map_changed`, e UMA vez."""
+    fonte = TECLADO_UI.read_text(encoding="utf-8")
+    confirmar = _metodo(fonte, "TecladoDaJanela", "confirmar_novo")
+    assert confirmar is not None and _avisos_da_janela(confirmar) == 1, "`confirmar_novo` tem de avisar a janela exatamente uma vez"
+    for nome in ("criar_novo", "remover_novo", "_tirar_o_provisorio", "posicao_do_novo", "abrir_barra_de_novo", "_refazer_a_tabela_selecionando"):
+        metodo = _metodo(fonte, "TecladoDaJanela", nome)
+        assert metodo is not None, f"TecladoDaJanela não tem `{nome}`"
+        assert _avisos_da_janela(metodo) == 0, f"`{nome}` avisa a janela (arquivo e histórico) antes da confirmação"
+
+
+def test_gravar_no_provisorio_nao_avisa_a_janela():                                                                           # T3b-4
+    gravar = _metodo(TECLADO_UI.read_text(encoding="utf-8"), "TecladoDaJanela", "_gravar")
+    assert gravar is not None, "TecladoDaJanela não tem `_gravar`"
+    assert _avisa_so_se(gravar, "_provisorio"), "`_gravar` avisa a janela também quando grava no provisório (um comando desativado iria para o arquivo e o histórico)"
+
+
+def test_o_botao_e_o_insert_usam_a_mesma_regra_de_posicao():                                                                  # T3b-2
+    tabela = TABELA.read_text(encoding="utf-8")
+    adicionar = _metodo(tabela, "CommandTableWidget", "_add_command")
+    assert adicionar is not None and "self.indice_de_insercao" in _chamadas(adicionar), "o botão ＋ não calcula a posição por `indice_de_insercao`"
+    regra = _metodo(tabela, "CommandTableWidget", "indice_de_insercao")
+    assert regra is not None and "indice_depois_da_selecao" in _chamadas(regra), "`indice_de_insercao` não usa a regra `indice_depois_da_selecao`"
+    janela = TECLADO_UI.read_text(encoding="utf-8")
+    for nome in ("_lugar_do_novo", "abrir_barra_de_novo"):
+        metodo = _metodo(janela, "TecladoDaJanela", nome)
+        assert metodo is not None and "self._tabela.indice_de_insercao" in _chamadas(metodo), f"`{nome}` não usa a posição do botão ＋ (`indice_de_insercao`)"
+    for nome in ("posicao_do_novo", "criar_novo"):
+        assert "self._lugar_do_novo" in _chamadas(_metodo(janela, "TecladoDaJanela", nome)), f"`{nome}` não passa por `_lugar_do_novo`"
+
+
+def test_a_remocao_vinda_de_um_aviso_do_qt_e_adiada():                                                                        # T3b-9
+    """O clique que muda a seleção ainda está sendo tratado pela tabela (que depois seleciona a linha pelo NÚMERO): tirar uma linha de cima no meio
+    disso faria a seleção cair na vizinha. Por isso a remoção chamada de dentro de `selecao_mudou`/`perdeu_foco` espera o laço de eventos."""
+    fonte = TECLADO_UI.read_text(encoding="utf-8")
+    remover = _metodo(fonte, "TecladoDaJanela", "remover_novo")
+    assert remover is not None and "QTimer.singleShot" in _chamadas(remover), "`remover_novo` não adia a remoção para o laço de eventos"
+    chamadas = _chamadas(remover)
+    assert "partial" in chamadas and "self._tirar_o_provisorio" in chamadas, "`remover_novo` tem de chamar `_tirar_o_provisorio` agora (fora de um aviso) e adiá-lo (dentro de um)"
+    assert _metodo(fonte, "TecladoDaJanela", "_numa_notificacao") is not None, "TecladoDaJanela não tem `_numa_notificacao`"
+    for nome in ("_selecao_mudou", "_foco_mudou"):
+        metodo = _metodo(fonte, "TecladoDaJanela", nome)
+        assert metodo is not None and _tem_o_with(metodo, "self._numa_notificacao()"), f"`{nome}` não marca que está dentro de um aviso do Qt (`with self._numa_notificacao():`)"

@@ -22,12 +22,15 @@ import pytest
 
 from automationstudio import teclado_edicao as te
 from automationstudio import teclado_ligacao as tl
+from automationstudio.command_editor import indice_depois_da_selecao, programas_conhecidos
 from automationstudio.core import ActionType, AutomationMap, Command, InputType, map_from_json
-from automationstudio.teclado_aplicar import MENSAGEM_MUDOU, aplicar_alvo, aplicar_espera, aplicar_tempo, aplicar_texto
+from automationstudio.teclado_aplicar import (MENSAGEM_MUDOU, aplicar_alvo, aplicar_espera, aplicar_tempo, aplicar_texto, confirmar_provisorio,
+                                              criar_provisorio, lugar_do_novo, remover_provisorio)
 from automationstudio.teclado_aplicar import marcar as marcar_o_comando
 from automationstudio.teclado_edicao import (DICA_NAVEGANDO, DICA_TECLA_DESCONHECIDA, DICA_TEXTO_VAZIO, Estado, Resposta, Tecla, dica_do_estado,
                                              formatar_segundos, linha_info_de, valor_apos)
 from automationstudio.teclado_ligacao import LigacaoDoTeclado, Porta
+from automationstudio.teclado_novo import linha_do_novo
 from testsupport.fake_clock import FakeClock
 
 K, B, T, A, M = InputType.KEY, InputType.MOUSE_BUTTON, InputType.TEXT, InputType.APP_OPEN, InputType.MOUSE_MOVE
@@ -61,9 +64,20 @@ class PortaFalsa:
         self.falhar_em: dict[str, Exception] = {}
         self.ao_marcar = None        # ganchos que simulam o Qt chamando a ligação de volta, no meio de um efeito
         self.ao_aplicar = None
+        self.ao_criar = None         # (T3b) depois de o provisório entrar no mapa e na seleção, antes de `criar_novo` devolver
+        self.ao_confirmar = None     # (T3b) depois de a confirmação dar certo
+        self.ao_remover = None       # (T3b) depois de o provisório sair
+        self.falhar_depois_de: dict[str, Exception] = {}   # (T3b) falha DEPOIS de o pedido ter mexido no mapa: o pior caso da janela de verdade
         self.atalhos_suspensos = False
         self.relogio_ligado = False
         self._marca = None
+        # ---- o comando novo (T3b): o que a janela de verdade guarda e lê da tabela
+        self.ancora, self.atual = None, -1   # a âncora do último clique e a linha atual da tabela (a regra do botão ＋ lê os dois além da seleção)
+        self.sem_mapa = False                # a janela sem mapa aberto: `posicao_do_novo` devolve None
+        self.provisorio = None               # a marca do comando novo que foi criado e ainda não foi confirmado nem removido
+        self.antes_do_novo: list[str] = []   # os ids selecionados antes de criar: o que o Esc devolve à seleção
+        self.emissoes: list[str] = []        # os `map_changed` que a janela emitiria: um por gravação de verdade e UM ao confirmar o comando novo
+        self.barras: list[int] = []          # o índice com que a barra lateral de adicionar foi pedida
 
     def _pedido(self, nome, *argumentos):
         self.chamadas.append((nome, *argumentos))
@@ -112,24 +126,27 @@ class PortaFalsa:
 
     def aplicar_alvo(self, linha, valor, rotulo):
         self._pedido("aplicar_alvo", linha, valor, rotulo)
-        return self._gravar(lambda: aplicar_alvo(self.mapa, self._marca, valor))
+        return self._gravar(rotulo, lambda: aplicar_alvo(self.mapa, self._marca, valor))
 
     def aplicar_texto(self, linha, texto, rotulo):
         self._pedido("aplicar_texto", linha, texto, rotulo)
-        return self._gravar(lambda: aplicar_texto(self.mapa, self._marca, texto))
+        return self._gravar(rotulo, lambda: aplicar_texto(self.mapa, self._marca, texto))
 
     def aplicar_tempo(self, linha, valor, rotulo):
         self._pedido("aplicar_tempo", linha, valor, rotulo)
-        return self._gravar(lambda: aplicar_tempo(self.mapa, self._marca, valor))
+        return self._gravar(rotulo, lambda: aplicar_tempo(self.mapa, self._marca, valor))
 
     def aplicar_espera(self, linha, valor, rotulo):
         self._pedido("aplicar_espera", linha, valor, rotulo)
-        return self._gravar(lambda: aplicar_espera(self.mapa, self._marca, valor))
+        return self._gravar(rotulo, lambda: aplicar_espera(self.mapa, self._marca, valor))
 
-    def _gravar(self, gravar):
+    def _gravar(self, rotulo, gravar):
         resultado = gravar()
-        if resultado.ok and self.ao_aplicar is not None:
-            self.ao_aplicar()  # a janela de verdade refaz a tabela e a seleção aqui, e o Qt avisa que a seleção mudou
+        if resultado.ok:
+            if self.provisorio is None or self._marca.id != self.provisorio.id:
+                self.emissoes.append(rotulo)   # a gravação num comando de verdade avisa a janela (arquivo e histórico); a do provisório NÃO
+            if self.ao_aplicar is not None:
+                self.ao_aplicar()  # a janela de verdade refaz a tabela e a seleção aqui, e o Qt avisa que a seleção mudou
         return resultado
 
     def dica(self, texto, segundos=0.0):
@@ -154,6 +171,62 @@ class PortaFalsa:
     def ligar_relogio(self, ligar):
         self._pedido("ligar_relogio", ligar)
         self.relogio_ligado = ligar
+
+    # ---- o comando novo (T3b): o mesmo que a janela de verdade faz com o mapa e a seleção (provado com o Qt em tests/gui/test_teclado_inserir_janela.py)
+    def _bruto(self) -> int:
+        return indice_depois_da_selecao(self.selecionadas, self.ancora, self.atual)
+
+    def posicao_do_novo(self):
+        self.leituras.append("posicao_do_novo")
+        if self.sem_mapa:
+            return None
+        return lugar_do_novo(self.mapa, self._bruto())[0] + 1
+
+    def criar_novo(self, tipo):
+        self._pedido("criar_novo", tipo)
+        if self.provisorio is not None:
+            raise RuntimeError("já há um comando novo sendo criado")
+        indice, inicio = lugar_do_novo(self.mapa, self._bruto())
+        self.antes_do_novo = [self.mapa.commands[linha].id for linha in self.selecionadas if 0 <= linha < len(self.mapa.commands)]
+        self.provisorio = criar_provisorio(self.mapa, indice, tipo, programas_conhecidos()[0][1] if tipo == InputType.APP_OPEN else "", inicio)
+        self.selecionadas = [indice]
+        if "criar_novo" in self.falhar_depois_de:
+            raise self.falhar_depois_de["criar_novo"]
+        if self.ao_criar is not None:
+            self.ao_criar()
+        return linha_do_novo(self.mapa, indice)
+
+    def confirmar_novo(self, rotulo):
+        self._pedido("confirmar_novo", rotulo)
+        if self.provisorio is None:
+            raise RuntimeError("não há comando novo para confirmar")
+        resultado = confirmar_provisorio(self.mapa, self.provisorio)
+        if resultado.ok:
+            self.provisorio, self.antes_do_novo = None, []
+            self.emissoes.append(rotulo)
+            if "confirmar_novo" in self.falhar_depois_de:
+                raise self.falhar_depois_de["confirmar_novo"]
+            if self.ao_confirmar is not None:
+                self.ao_confirmar()
+        return resultado
+
+    def remover_novo(self):
+        self._pedido("remover_novo")
+        provisorio, antes = self.provisorio, self.antes_do_novo
+        self.provisorio, self.antes_do_novo = None, []
+        if provisorio is None:
+            return
+        agora = [self.mapa.commands[linha].id for linha in self.selecionadas if 0 <= linha < len(self.mapa.commands)]
+        if not remover_provisorio(self.mapa, provisorio):
+            return
+        manter = [i for i in agora if i != provisorio.id] or antes   # reaponta a seleção pelo comando, não pelo número da linha (T3b-9)
+        self.selecionadas = [linha for linha, comando in enumerate(self.mapa.commands) if comando.id in manter]
+        if self.ao_remover is not None:
+            self.ao_remover()
+
+    def abrir_barra_de_novo(self):
+        self._pedido("abrir_barra_de_novo")
+        self.barras.append(self._bruto())
 
     # ---- consulta dos testes
     def nomes(self) -> list[str]:
@@ -1398,3 +1471,144 @@ def test_o_modulo_nao_importa_o_qt():
         elif isinstance(no, ast.ImportFrom) and no.level == 0 and no.module:
             importados.add(no.module.split(".")[0])
     assert not {"PySide6", "PyQt5", "PyQt6", "shiboken6"} & importados
+
+
+# ================================================================================================ a porta falsa do comando novo (T3b)
+# A porta falsa modela, para os testes de fluxo da ligação, o que a janela de verdade garante sobre o comando novo (provado com o Qt em
+# tests/gui/test_teclado_inserir_janela.py). Estes testes provam que ELA cumpre essas garantias: sem eles um defeito na falsa faria os testes de fluxo
+# passarem, ou falharem, por nada.
+def _foto_do_mapa(porta):
+    return [comando.to_dict() for comando in porta.mapa.commands]
+
+
+def test_a_porta_falsa_cria_o_provisorio_desativado_na_posicao_do_botao_e_seleciona_a_linha():
+    porta = PortaFalsa(_mapa(), selecionadas=(2,))
+    assert porta.posicao_do_novo() == 4, "a linha 2 está selecionada: o novo seria a #4 (a quarta)"
+    ficha = porta.criar_novo(K)
+    assert ficha.indice == 3 and ficha.tipo == K
+    assert len(porta.mapa.commands) == 7 and porta.mapa.commands[3].enabled is False and porta.mapa.commands[3].type == K
+    assert porta.selecionadas == [3] and porta.antes_do_novo == ["c2"], "a linha nova fica selecionada e a seleção de antes é guardada (por id)"
+    assert porta.emissoes == [], "criar o provisório não avisa a janela"
+    assert porta.chamadas == [("criar_novo", K)] and porta.leituras == ["posicao_do_novo"]
+
+
+@pytest.mark.parametrize("tipo, texto", [(K, ""), (B, ""), (T, ""), (A, "")], ids=["tecla", "botao", "texto", "aplicativo"])
+def test_a_ficha_do_comando_novo_vem_do_provisorio_e_o_texto_vem_vazio(tipo, texto):
+    porta = PortaFalsa(_mapa(), selecionadas=(0,))
+    ficha = porta.criar_novo(tipo)
+    assert ficha == linha_do_novo(porta.mapa, 1)
+    assert ficha.texto == texto, "o editor do comando de texto abre vazio, mesmo com o provisório tendo um texto-padrão"
+    if tipo == A:
+        assert ficha.alvo == programas_conhecidos()[0][1]
+
+
+def test_a_porta_falsa_confirma_com_um_aviso_so_e_zera_o_estado():
+    porta = PortaFalsa(_mapa(), selecionadas=(0,))
+    porta.criar_novo(K)
+    resultado = porta.confirmar_novo("Adicionar comando")
+    assert resultado.ok and porta.mapa.commands[1].enabled is True and len(porta.mapa.commands) == 7
+    assert porta.emissoes == ["Adicionar comando"] and porta.provisorio is None and porta.antes_do_novo == []
+    porta.remover_novo()   # um Esc que chega tarde não apaga o comando que já é de verdade
+    assert len(porta.mapa.commands) == 7 and porta.mapa.commands[1].enabled is True
+
+
+def test_a_porta_falsa_recusa_a_confirmacao_do_conteudo_invalido_sem_avisar_e_guarda_o_provisorio():
+    porta = PortaFalsa(_mapa(), selecionadas=(0,))
+    porta.criar_novo(K)
+    porta.mapa.commands[1].target = ""
+    resultado = porta.confirmar_novo("Adicionar comando")
+    assert not resultado.ok and porta.emissoes == [] and porta.provisorio is not None and porta.mapa.commands[1].enabled is False
+    porta.remover_novo()
+    assert len(porta.mapa.commands) == 6
+
+
+@pytest.mark.parametrize("selecionadas", [(0,), (1, 4), ()], ids=["uma", "duas", "nenhuma"])
+def test_a_porta_falsa_remove_e_devolve_o_mapa_e_a_selecao_de_antes(selecionadas):
+    porta = PortaFalsa(_mapa(), selecionadas=selecionadas)
+    antes, selecao = _foto_do_mapa(porta), list(porta.selecionadas)
+    porta.criar_novo(T)
+    assert len(porta.mapa.commands) == 7
+    porta.remover_novo()
+    assert _foto_do_mapa(porta) == antes, "o mapa volta IDÊNTICO"
+    assert porta.selecionadas == selecao and porta.provisorio is None and porta.emissoes == []
+    porta.remover_novo()   # à toa
+    assert _foto_do_mapa(porta) == antes
+
+
+def test_a_porta_falsa_reaponta_a_selecao_pelo_comando_quando_o_dono_clicou_em_outro():
+    porta = PortaFalsa(_mapa(), selecionadas=(1,))
+    porta.criar_novo(K)                       # entra na 2; o antigo c4 passa a ser a linha 5
+    assert porta.mapa.commands[5].id == "c4"
+    porta.selecionadas = [5]                  # o dono clicou no c4
+    porta.remover_novo()
+    assert porta.selecionadas == [4] and porta.mapa.commands[4].id == "c4", "continua selecionado o comando clicado, agora na linha 4"
+
+
+def test_as_gravacoes_do_provisorio_nao_avisam_e_as_de_um_comando_de_verdade_avisam():
+    porta = PortaFalsa(_mapa(), selecionadas=(0,))
+    ficha = porta.criar_novo(K)
+    porta.marcar(ficha.indice)
+    assert porta.aplicar_alvo(ficha.indice, "Z", "Adicionar comando").ok
+    porta.desmarcar()
+    assert porta.emissoes == [] and porta.mapa.commands[1].target == "Z"
+    assert porta.confirmar_novo("Adicionar comando").ok
+    porta.marcar(0)
+    assert porta.aplicar_alvo(0, "W", "Editar tecla").ok
+    assert porta.emissoes == ["Adicionar comando", "Editar tecla"]
+
+
+@pytest.mark.parametrize("selecionadas, ancora, atual, numero", [
+    ((2,), None, -1, 4),          # depois da linha selecionada
+    ((1, 4), 0, 0, 6),            # depois da MAIOR
+    ((), 3, 0, 5),                # sem seleção: a âncora
+    ((), None, 2, 4),             # sem âncora: a linha atual
+    ((), None, -1, 7),            # nada: no fim (6 comandos: o novo seria a #7)
+], ids=["uma", "maior", "ancora", "atual", "nada"])
+def test_a_posicao_do_novo_da_porta_falsa_segue_a_regra_do_botao(selecionadas, ancora, atual, numero):
+    porta = PortaFalsa(_mapa(), selecionadas=selecionadas)
+    porta.ancora, porta.atual = ancora, atual
+    assert porta.posicao_do_novo() == numero
+    assert porta.criar_novo(K).indice + 1 == numero, "o comando criado cai na posição que o seletor anunciou"
+
+
+def test_a_porta_falsa_sem_mapa_nao_tem_posicao_e_recusa_criar_duas_vezes():
+    porta = PortaFalsa(_mapa())
+    porta.sem_mapa = True
+    assert porta.posicao_do_novo() is None
+    porta.sem_mapa = False
+    porta.criar_novo(K)
+    with pytest.raises(RuntimeError):
+        porta.criar_novo(K)
+    assert len(porta.mapa.commands) == 7
+
+
+def test_a_porta_falsa_pede_a_barra_lateral_no_lugar_do_botao_e_nao_cria_nada():
+    porta = PortaFalsa(_mapa(), selecionadas=(2,))
+    antes = _foto_do_mapa(porta)
+    porta.abrir_barra_de_novo()
+    assert porta.barras == [3] and _foto_do_mapa(porta) == antes and porta.provisorio is None
+
+
+def test_a_porta_falsa_pode_falhar_depois_de_mexer_no_mapa_e_o_remover_limpa():
+    """O pior caso da janela de verdade: o provisório já está no mapa quando a chamada estoura."""
+    porta = PortaFalsa(_mapa(), selecionadas=(0,))
+    porta.falhar_depois_de["criar_novo"] = RuntimeError("a tabela falhou")
+    antes = _foto_do_mapa(porta)
+    with pytest.raises(RuntimeError):
+        porta.criar_novo(K)
+    assert len(porta.mapa.commands) == 7 and porta.provisorio is not None, "o provisório ficou no mapa"
+    porta.remover_novo()
+    assert _foto_do_mapa(porta) == antes
+
+
+def test_os_ganchos_da_porta_falsa_rodam_depois_de_cada_passo():
+    porta = PortaFalsa(_mapa(), selecionadas=(0,))
+    vistos: list[tuple] = []
+    porta.ao_criar = lambda: vistos.append(("criar", len(porta.mapa.commands), list(porta.selecionadas)))
+    porta.ao_confirmar = lambda: vistos.append(("confirmar", porta.emissoes[:]))
+    porta.ao_remover = lambda: vistos.append(("remover", len(porta.mapa.commands)))
+    porta.criar_novo(K)
+    porta.confirmar_novo("Adicionar comando")
+    porta.criar_novo(K)
+    porta.remover_novo()
+    assert vistos == [("criar", 7, [1]), ("confirmar", ["Adicionar comando"]), ("criar", 8, [2]), ("remover", 7)]

@@ -1806,6 +1806,18 @@ def _ids_a_partir_daqui(comandos, ids) -> list[str]:
     return []
 
 
+def indice_depois_da_selecao(linhas, ancora, linha_atual) -> int:
+    """Onde um comando novo entra na lista: a regra do botão "＋ Adicionar comando", que o Insert do teclado (25.9, T3b) usa também. É a
+    posição DEPOIS da maior linha selecionada (`linhas`); sem seleção, depois da âncora (`ancora`, a última seleção válida: o clique no
+    botão pode tirar o foco da tabela, e em automações com centenas de linhas o comando novo não pode cair no fim por acidente); sem
+    âncora, depois da linha atual (`linha_atual`, negativa quando não há); sem nada disso, -1, que quer dizer "no fim" (a barra lateral lê
+    o -1 como "começa no fim do mapa"). Só faz a conta: quem lê a tabela é `CommandTableWidget.indice_de_insercao`."""
+    base = max(linhas) if linhas else ancora
+    if base is None and linha_atual >= 0:
+        base = linha_atual
+    return (int(base) + 1) if base is not None else -1
+
+
 class CommandTableWidget(QWidget):
     """Editor central da V23: seleção, edição, clipboard e operações do mapa."""
     map_changed = Signal(str)
@@ -2743,18 +2755,15 @@ class CommandTableWidget(QWidget):
     def _selected_index(self) -> int | None:
         rows=self._selected_rows(); return rows[0] if rows else None
 
+    def indice_de_insercao(self) -> int:
+        """Onde um comando novo entra na lista agora, lendo a tabela (`indice_depois_da_selecao` faz a conta). O botão ＋ e o Insert do teclado
+        chamam este mesmo método: o clique no botão pode tirar o foco da tabela, mas a última seleção válida permanece registrada como
+        âncora (`_selection_anchor_row`), então a linha escolhida continua valendo."""
+        return indice_depois_da_selecao(self._selected_rows(), self._selection_anchor_row, self.table.currentRow())
+
     def _add_command(self) -> None:
         if not self._automation_map: return
-        rows = self._selected_rows()
-        # O clique no botão pode tirar o foco da tabela, mas a última seleção
-        # válida permanece registrada como âncora. Assim, em automações com
-        # centenas de linhas, Adicionar comando não cai acidentalmente no fim.
-        anchor = max(rows) if rows else self._selection_anchor_row
-        if anchor is None:
-            current = self.table.currentRow()
-            anchor = current if current >= 0 else None
-        insertion_index = (int(anchor) + 1) if anchor is not None else -1
-        self.command_editor_requested.emit(None, insertion_index)
+        self.command_editor_requested.emit(None, self.indice_de_insercao())
 
     def _edit_selected(self, *_args) -> None:
         index=self._selected_index()

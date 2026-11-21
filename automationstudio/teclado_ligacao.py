@@ -36,7 +36,7 @@ import time
 from collections.abc import Callable
 from typing import Protocol, runtime_checkable
 
-from .core import _append_runtime_log
+from .core import InputType, _append_runtime_log
 from .teclado_aplicar import Resultado, nome_do_processo
 from .teclado_edicao import (DICA_NAVEGANDO, TECLAS_DO_ESTADO, AbrirAplicativo, AbrirBarraLateral, AbrirTexto, AplicarAlvo, AplicarEspera, AplicarTempo,
                              AplicarTexto, Bip, Cancelar, Desmarcar, Dica, EdicaoPorTeclado, EditarCelula, Estado, FecharEditor, IniciarCaptura, LinhaInfo,
@@ -99,6 +99,12 @@ class Porta(Protocol):
     def editar_celula(self, linha: int) -> None: ...
     def suspender_atalhos(self, suspender: bool) -> None: ...
     def ligar_relogio(self, ligar: bool) -> None: ...
+    # ---- o comando novo (T3b, Insert): a janela cria o provisório no mapa e a ligação decide se ele fica ou sai
+    def posicao_do_novo(self) -> int | None: ...           # o número (coluna "#") da linha que o comando novo teria; None se não há mapa aberto
+    def criar_novo(self, tipo: InputType) -> LinhaInfo: ...  # põe o provisório DESATIVADO no mapa, seleciona a linha e devolve a ficha dele
+    def confirmar_novo(self, rotulo: str) -> Resultado: ...  # ativa o provisório e avisa a janela UMA vez (arquivo e histórico); recusa deixa-o como estava
+    def remover_novo(self) -> None: ...                    # tira o provisório (mapa e seleção como antes dele); pode ser chamada sem provisório
+    def abrir_barra_de_novo(self) -> None: ...             # a barra lateral de adicionar comando, no lugar do botão ＋, sem criar nada
 
 
 class LigacaoDoTeclado:

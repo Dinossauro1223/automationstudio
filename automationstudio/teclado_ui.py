@@ -19,23 +19,28 @@ Regras que valem para o arquivo todo:
 - tudo é lido da janela NA HORA (`self._janela.command_table`, `.status_bar`...), como em controle_ui e ativacao_ui: uma referência guardada na
   criação ficaria velha;
 - se ligar o teclado falhar (um nome do Qt que não existe, por exemplo), a janela abre do mesmo jeito, só sem a edição pelo teclado: o erro vai
-  para o log e os testes de janela, que exigem o teclado funcionando, o pegam.
+  para o log e os testes de janela, que exigem o teclado funcionando, o pegam;
+- (T3b, ficha md/FICHA_TECLADO_T3B_25_9.md) o COMANDO NOVO do Insert mora no mapa como provisório, DESATIVADO, e só vira comando de verdade em
+  `confirmar_novo`: até lá a janela não avisa ninguém (`map_changed` só sai na confirmação, e uma vez), e `remover_novo` devolve o mapa e a seleção
+  como estavam. A regra de onde ele entra é a do botão ＋ (`CommandTableWidget.indice_de_insercao`).
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 from functools import partial
 from pathlib import Path, PureWindowsPath
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtCore import QEvent, QItemSelectionModel, QObject, Qt, QTimer
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton,
                                QSizePolicy, QVBoxLayout)
 
 from . import teclado_aplicar
 from .command_editor import programas_conhecidos
-from .core import _append_runtime_log
+from .core import InputType, _append_runtime_log
 from .teclado_edicao import LinhaInfo, linha_info_de
 from .teclado_ligacao import SEGUNDOS_DA_MENSAGEM, LigacaoDoTeclado
+from .teclado_novo import linha_do_novo
 from .teclado_teclas import TradutorDeTeclas
 
 INTERVALO_DO_RELOGIO_MS = 33   # ~30 Hz: a rampa da seta segurada anda pelo relógio, não pela repetição de tecla do sistema (D8)
@@ -162,6 +167,9 @@ class TecladoDaJanela(QObject):
         self._tradutor: TradutorDeTeclas | None = None
         self._marca: teclado_aplicar.Marca | None = None   # o comando da linha em edição, como era quando foi marcado
         self._mexendo = False                              # as mudanças da própria janela do teclado na tabela não contam como "a seleção mudou"
+        self._provisorio: teclado_aplicar.Marca | None = None   # (T3b) o comando novo do Insert, no mapa e DESATIVADO, até ser confirmado ou removido
+        self._selecao_antes: list[str] = []                # (T3b) os ids selecionados antes de criar o comando novo: o que o Esc devolve à seleção
+        self._notificando = 0                              # (T3b) > 0 enquanto o Qt nos avisa de uma mudança de seleção ou de foco (`_numa_notificacao`)
         self._moldura: QFrame | None = None
         self._editor: QLineEdit | None = None
         self._seletor: SeletorDePrograma | None = None
@@ -348,7 +356,8 @@ class TecladoDaJanela(QObject):
         resultado = aplicar(mapa, marca)
         if resultado.ok:
             self._refazer_a_tabela(linha)
-            self._tabela.map_changed.emit(rotulo)
+            if self._provisorio is None or self._provisorio.id != marca.id:   # o provisório não avisa ninguém: só a confirmação o faz (T3b-4)
+                self._tabela.map_changed.emit(rotulo)
         return resultado
 
     def _refazer_a_tabela(self, linha: int) -> None:
@@ -368,6 +377,110 @@ class TecladoDaJanela(QObject):
             grade.setCurrentCell(linha, coluna)
         finally:
             self._mexendo = False
+
+    def _refazer_a_tabela_selecionando(self, ids: list[str]) -> None:
+        """Como `_refazer_a_tabela` (a rolagem volta, o layout é adiado antes de devolvê-la), mas a seleção volta nos comandos de `ids`, achados pelo
+        ID e não pelo número da linha: quando o provisório sai, as linhas de baixo sobem um número (T3b-9). Sem nenhum id achado, nada fica
+        selecionado. A linha atual passa para a primeira selecionada, sem mexer na seleção."""
+        tabela = self._tabela
+        grade = tabela.table
+        vertical, horizontal = grade.verticalScrollBar().value(), grade.horizontalScrollBar().value()
+        coluna = max(0, grade.currentColumn())
+        self._mexendo = True
+        try:
+            tabela.refresh()
+            grade.doItemsLayout()
+            grade.verticalScrollBar().setValue(vertical)
+            grade.horizontalScrollBar().setValue(horizontal)
+            tabela._select_ids(set(ids))
+            linhas = tabela._selected_rows()
+            if linhas:
+                grade.selectionModel().setCurrentIndex(grade.model().index(linhas[0], coluna), QItemSelectionModel.NoUpdate)
+        finally:
+            self._mexendo = False
+
+    # ------------------------------------------------------------------------------------------------ a Porta: o comando novo (T3b)
+    def _lugar_do_novo(self, mapa) -> tuple[int, float | None]:
+        """(posição, início) do comando novo: o índice do botão ＋ (`indice_de_insercao`) traduzido como a barra lateral o traduz."""
+        return teclado_aplicar.lugar_do_novo(mapa, self._tabela.indice_de_insercao())
+
+    def posicao_do_novo(self) -> int | None:
+        """O número (coluna "#", de 1 em diante) da linha que o comando novo teria agora; None se não há mapa (o Insert, então, não age)."""
+        mapa = self._mapa()
+        return None if mapa is None else self._lugar_do_novo(mapa)[0] + 1
+
+    def criar_novo(self, tipo: InputType) -> LinhaInfo:
+        """O Insert escolheu o `tipo`: põe o comando provisório (DESATIVADO, válido) no mapa, no lugar do botão ＋, refaz a tabela e seleciona a linha
+        nova. NADA é salvo nem entra no histórico (T3b-4): isso só acontece em `confirmar_novo`. Devolve a ficha do provisório para o controlador."""
+        mapa = self._mapa()
+        if mapa is None:
+            raise RuntimeError("não há mapa para criar o comando novo")
+        if self._provisorio is not None:
+            raise RuntimeError("já há um comando novo sendo criado")
+        indice, inicio = self._lugar_do_novo(mapa)
+        antes = [mapa.commands[linha].id for linha in self._linhas_selecionadas()]
+        programa = programas_conhecidos()[0][1] if tipo == InputType.APP_OPEN else ""
+        marca = teclado_aplicar.criar_provisorio(mapa, indice, tipo, programa, inicio)
+        self._provisorio, self._selecao_antes = marca, antes   # já aqui: se a tabela falhar logo abaixo, `remover_novo` ainda acha o provisório
+        self._refazer_a_tabela(indice)
+        return linha_do_novo(mapa, indice)
+
+    def confirmar_novo(self, rotulo: str) -> teclado_aplicar.Resultado:
+        """O dono confirmou: ativa o provisório (`teclado_aplicar.confirmar_provisorio`) e, se deu certo, faz o que a barra lateral faz ao adicionar:
+        refaz a tabela e avisa a janela UMA vez (`map_changed` -> `_on_map_edited`: validação, arquivo e histórico do Ctrl+Z). Se recusar, o provisório
+        continua desativado e guardado: quem chamou o remove (`remover_novo`)."""
+        provisorio = self._provisorio
+        if provisorio is None:
+            raise RuntimeError("não há comando novo para confirmar")
+        mapa = self._mapa()
+        if mapa is None:
+            return teclado_aplicar.Resultado(False, teclado_aplicar.MENSAGEM_MUDOU)
+        resultado = teclado_aplicar.confirmar_provisorio(mapa, provisorio)
+        if resultado.ok:
+            self._provisorio, self._selecao_antes = None, []
+            self._refazer_a_tabela(provisorio.indice)
+            self._tabela.map_changed.emit(rotulo)
+        return resultado
+
+    def remover_novo(self) -> None:
+        """Tira o provisório do mapa e devolve a tabela como estava: o mapa idêntico ao de antes (`teclado_aplicar.remover_provisorio`), nada salvo e nada
+        no histórico, a rolagem preservada e a seleção reapontada PELO COMANDO (T3b-9): se o dono clicou em outro comando, é ele que continua
+        selecionado; se não, volta a seleção de antes do comando novo. Pode ser chamada à toa (sem provisório não faz nada).
+
+        Chamada de dentro de um aviso do Qt (a seleção mudou, o foco saiu: `_numa_notificacao`), a remoção acontece LOGO DEPOIS, no laço de eventos. O
+        clique que mudou a seleção ainda está sendo tratado pela tabela, que depois do aviso seleciona "a linha que o dono clicou" pelo NÚMERO dela
+        (`_select_clicked_row`): tirar uma linha de cima antes disso faria a seleção cair na vizinha."""
+        provisorio, antes = self._provisorio, self._selecao_antes
+        self._provisorio, self._selecao_antes = None, []
+        if provisorio is None:
+            return
+        if self._notificando:
+            QTimer.singleShot(0, partial(self._tirar_o_provisorio, provisorio, antes))
+        else:
+            self._tirar_o_provisorio(provisorio, antes)
+
+    @_seguro()
+    def _tirar_o_provisorio(self, provisorio, antes: list[str]) -> None:
+        """O trabalho de `remover_novo`. Segue a seleção do momento (`escolhidos`) e, sem nenhuma, a de antes do comando novo (`antes`). A âncora da
+        tabela é um NÚMERO de linha: as de baixo do provisório sobem um número, e a âncora que apontava para a do provisório não aponta mais para nada."""
+        mapa = self._mapa()
+        if mapa is None:
+            return
+        posicao = next((i for i, comando in enumerate(mapa.commands) if comando.id == provisorio.id), None)
+        escolhidos = [mapa.commands[linha].id for linha in self._linhas_selecionadas()]
+        if not teclado_aplicar.remover_provisorio(mapa, provisorio):
+            return   # já não estava lá (o desfazer trocou o mapa, por exemplo): não há o que refazer
+        self._refazer_a_tabela_selecionando([i for i in escolhidos if i != provisorio.id] or antes)
+        tabela = self._tabela
+        ancora = getattr(tabela, "_selection_anchor_row", None)
+        if posicao is not None and ancora is not None and ancora >= posicao:
+            tabela._selection_anchor_row = ancora - 1 if ancora > posicao else None
+
+    def abrir_barra_de_novo(self) -> None:
+        """O B do seletor (T3b-10): a barra lateral de adicionar comando, no lugar em que o botão ＋ a abriria. Não cria nada."""
+        if self._mapa() is None:
+            raise RuntimeError("não há mapa para abrir a barra lateral")
+        self._tabela.command_editor_requested.emit(None, self._tabela.indice_de_insercao())
 
     # ------------------------------------------------------------------------------------------------ a Porta: dica, valor, bip
     def dica(self, texto: str, segundos: float = 0.0) -> None:
@@ -474,11 +587,21 @@ class TecladoDaJanela(QObject):
             return False
         return bool(self._ligacao.tecla_solta(self._tradutor.traduzir(evento).nome))
 
+    @contextlib.contextmanager
+    def _numa_notificacao(self):
+        """Marca que estamos dentro de um aviso do Qt (seleção mudou, foco mudou): `remover_novo`, chamada daqui, adia o trabalho (ver lá)."""
+        self._notificando += 1
+        try:
+            yield
+        finally:
+            self._notificando -= 1
+
     @_seguro()
     def _selecao_mudou(self, *_args) -> None:
         if self._mexendo or not self._ativo:
             return
-        self._ligacao.selecao_mudou()
+        with self._numa_notificacao():
+            self._ligacao.selecao_mudou()
 
     @_seguro()
     def _foco_mudou(self, antigo, novo) -> None:
@@ -489,6 +612,10 @@ class TecladoDaJanela(QObject):
         volta para a tabela."""
         if self._mexendo or not self._ativo:
             return
+        with self._numa_notificacao():
+            self._tratar_o_foco(antigo, novo)
+
+    def _tratar_o_foco(self, antigo, novo) -> None:
         tabela = self._tabela.table
         if self._editor is not None and antigo is self._editor and novo is not self._editor:
             self._ligacao.descartar()

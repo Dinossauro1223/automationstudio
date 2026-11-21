@@ -30,7 +30,8 @@ from automationstudio.core import (MOUSE_BUTTON_NAMES, ActionType, AutomationMap
                                    map_from_json)
 from automationstudio.teclado_aplicar import (BOTAO_PADRAO, DURACAO_PADRAO, MENSAGEM_MUDOU, TECLA_PADRAO, TEXTO_PADRAO, TIPOS_DO_NOVO, Marca,
                                               Resultado, aplicar_alvo, aplicar_espera, aplicar_tempo, aplicar_texto, confirmar_provisorio,
-                                              criar_provisorio, marcar, nome_do_processo, novo_comando, remover_provisorio, resumo_do_comando)
+                                              criar_provisorio, lugar_do_novo, marcar, nome_do_processo, novo_comando, remover_provisorio,
+                                              resumo_do_comando)
 from automationstudio.teclado_edicao import TETO, formatar_segundos, linha_info_de
 
 MAPAS = ["Click genshin", "Exemplo — Primeira automação", "Flins combo"]
@@ -829,6 +830,181 @@ def test_tipo_invalido_ou_aplicativo_sem_programa_e_erro_antes_de_tocar_o_mapa(t
     with pytest.raises(ValueError):
         criar_provisorio(mapa, 2, tipo, programa)
     assert _foto(mapa) == antes
+
+
+# ------------------------------------------------------------------------------------------------ o início que o chamador escolhe
+# O botão ＋ da tabela e a barra lateral calculam o início de um jeito que o fim do anterior não cobre: com a lista sem posição escolhida
+# (`índice -1`) a barra começa no FIM DO MAPA (`latest_end()`), que não é o fim do último da lista quando um comando do meio termina depois dele.
+# A janela leva essa mesma regra para o provisório por este parâmetro (ficha do T3b, seção 4).
+def _provisorio_com_inicio(mapa: AutomationMap, indice: int, tipo, inicio) -> Marca:
+    return criar_provisorio(mapa, indice, tipo, PROGRAMA if tipo == A else "", inicio=inicio)
+
+
+def _mapa_com_o_fim_no_meio() -> AutomationMap:
+    """O comando do MEIO termina (em 9,0) depois do último da lista (que termina em 3,0): `latest_end()` e o fim do último não coincidem."""
+    return AutomationMap(name="Fim no meio", commands=[
+        Command(id="c1", type=K, target="A", start=0.0, duration=0.1),
+        Command(id="c2", type=K, target="B", start=1.0, duration=8.0),
+        Command(id="c3", type=K, target="C", start=2.9, duration=0.1),
+    ])
+
+
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+@pytest.mark.parametrize("indice", [0, 3, 8], ids=["comeco", "meio", "fim"])
+def test_o_inicio_escolhido_vale_no_lugar_do_fim_do_anterior(tipo, indice):
+    mapa = _misto()
+    antes = _foto(mapa)
+    marca = _provisorio_com_inicio(mapa, indice, tipo, 7.25)
+    assert mapa.commands[marca.indice].start == 7.25
+    depois = _foto(mapa)
+    assert depois[:indice] == antes[:indice] and depois[indice + 1:] == antes[indice:], "só o início do provisório muda: ninguém é empurrado"
+    assert marca == marcar(mapa, indice)
+
+
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+def test_o_inicio_zero_escolhido_e_um_inicio_e_nao_um_pedido_da_regra_do_anterior(tipo):
+    """O zero é falso para o Python: um `if inicio:` no lugar de `if inicio is not None:` trocaria o 0 pedido pelo fim do anterior."""
+    mapa = _misto()
+    marca = _provisorio_com_inicio(mapa, 3, tipo, 0.0)
+    assert mapa.commands[marca.indice].start == 0.0
+
+
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+def test_sem_inicio_escolhido_vale_a_regra_do_anterior_como_sempre(tipo):
+    core.set_runtime_defaults(text_char_interval=0.01)
+    a, b = _misto(), _misto()
+    ma = criar_provisorio(a, 3, tipo, PROGRAMA if tipo == A else "")
+    mb = criar_provisorio(b, 3, tipo, PROGRAMA if tipo == A else "", inicio=None)
+    assert _sem_id(a.commands[ma.indice]) == _sem_id(b.commands[mb.indice])
+    assert a.commands[ma.indice].start == pytest.approx(1.03)
+
+
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+def test_no_fim_com_o_fim_do_mapa_o_provisorio_comeca_onde_a_barra_lateral_comeca(tipo):
+    """Sem posição escolhida a barra lateral começa em `latest_end()` (a rotina `_show_command_sidebar` para índice -1 ou depois do fim)."""
+    mapa = _mapa_com_o_fim_no_meio()
+    assert mapa.latest_end() == pytest.approx(9.0) and mapa.commands[-1].effective_end == pytest.approx(3.0)
+    marca = _provisorio_com_inicio(mapa, len(mapa.commands), tipo, mapa.latest_end())
+    assert mapa.commands[marca.indice].start == pytest.approx(9.0)
+    assert marca.indice == 3
+
+
+@pytest.mark.parametrize("inicio", [-0.5, float("nan"), float("inf"), float("-inf"), "abc"],
+                         ids=["negativo", "nan", "infinito", "menos-infinito", "texto"])
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+def test_inicio_escolhido_que_nao_e_um_instante_e_erro_e_o_mapa_nao_muda(tipo, inicio):
+    mapa = _misto()
+    antes = _foto(mapa)
+    with pytest.raises(ValueError):
+        _provisorio_com_inicio(mapa, 2, tipo, inicio)
+    assert _foto(mapa) == antes
+
+
+@pytest.mark.parametrize("indice", [-1, 9], ids=["negativo", "depois-do-fim"])
+def test_com_inicio_escolhido_a_posicao_fora_do_mapa_continua_sendo_erro(indice):
+    mapa = _misto()
+    antes = _foto(mapa)
+    with pytest.raises(IndexError):
+        _provisorio_com_inicio(mapa, indice, K, 1.0)
+    assert _foto(mapa) == antes
+
+
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+def test_o_provisorio_com_inicio_escolhido_continua_desativado_valido_e_fora_da_execucao(tipo):
+    """Mesmo começando muito depois do fim do mapa: desativado (a execução e o fim do mapa não o veem) e válido (nenhum erro novo)."""
+    mapa = _misto()
+    erros, eventos, fim, total = mapa.validate(), build_timeline(mapa), mapa.latest_end(), mapa.total_duration()
+    marca = _provisorio_com_inicio(mapa, 2, tipo, 500.0)
+    novo = mapa.commands[marca.indice]
+    assert novo.enabled is False and novo.validate() == []
+    assert mapa.validate() == erros
+    assert build_timeline(mapa) == eventos
+    assert (mapa.latest_end(), mapa.total_duration()) == (fim, total)
+
+
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+def test_remover_o_provisorio_com_inicio_escolhido_devolve_o_mapa_identico(tipo):
+    mapa = _misto()
+    antes = _foto(mapa)
+    marca = _provisorio_com_inicio(mapa, 5, tipo, 12.5)
+    assert remover_provisorio(mapa, marca) is True
+    assert _foto(mapa) == antes
+
+
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+def test_confirmar_o_provisorio_com_inicio_escolhido_cria_o_comando_nesse_instante(tipo):
+    mapa = _mapa_com_o_fim_no_meio()
+    marca = _provisorio_com_inicio(mapa, 3, tipo, mapa.latest_end())
+    _sucesso(confirmar_provisorio(mapa, marca))
+    novo = mapa.commands[3]
+    assert novo.enabled is True and novo.start == pytest.approx(9.0)
+    assert mapa.latest_end() == pytest.approx(novo.effective_end) and mapa.latest_end() >= 9.0
+
+
+# ------------------------------------------------------------------------------------------------ o lugar do comando novo
+# O botão ＋ (e o Insert) dão à janela um índice de `CommandTableWidget.indice_de_insercao()`: de 0 ao tamanho da lista, o -1 de "sem posição
+# escolhida" ou, com a pré-visualização de uma gravação na tabela, um número além do tamanho. `lugar_do_novo` o traduz do jeito que a barra
+# lateral o traduz (`_show_command_sidebar` e o `save` dela, em main_window.py): dentro da lista, o início é o do anterior; fora dela, entra no
+# fim da lista e começa no fim do MAPA (`latest_end()`).
+@pytest.mark.parametrize("bruto", list(range(9)))
+def test_o_lugar_dentro_da_lista_e_o_pedido_e_o_inicio_fica_com_a_regra_do_anterior(bruto):
+    mapa = _misto()
+    assert lugar_do_novo(mapa, bruto) == (bruto, None)
+
+
+@pytest.mark.parametrize("bruto", [-1, 4, 5, 500], ids=["sem-posicao", "uma-alem", "duas-alem", "longe"])
+def test_o_lugar_fora_da_lista_e_o_fim_da_lista_e_o_inicio_e_o_fim_do_mapa(bruto):
+    mapa = _mapa_com_o_fim_no_meio()
+    indice, inicio = lugar_do_novo(mapa, bruto)
+    assert indice == 3 and inicio == pytest.approx(9.0)
+    assert mapa.latest_end() == pytest.approx(inicio) and mapa.commands[-1].effective_end == pytest.approx(3.0), "não é o fim do último da lista"
+
+
+def test_a_posicao_logo_depois_do_ultimo_usa_o_fim_do_ultimo_como_a_barra_lateral():
+    """O `index == len` está DENTRO da regra do anterior: só o -1 e o que passa do tamanho começam no fim do mapa."""
+    mapa = _mapa_com_o_fim_no_meio()
+    assert lugar_do_novo(mapa, 3) == (3, None)
+
+
+@pytest.mark.parametrize("bruto", [-1, 0, 1, 7])
+def test_numa_lista_vazia_o_lugar_e_o_primeiro_e_o_inicio_e_zero(bruto):
+    mapa = AutomationMap(name="Vazio", commands=[])
+    assert lugar_do_novo(mapa, bruto) == (0, None)
+    indice, inicio = lugar_do_novo(mapa, bruto)
+    marca = criar_provisorio(mapa, indice, K, inicio=inicio)
+    assert marca.indice == 0 and mapa.commands[0].start == 0.0
+
+
+def test_o_fim_do_mapa_nao_conta_os_desativados_como_a_barra_lateral():
+    mapa = _mapa_com_o_fim_no_meio()
+    mapa.set_commands_enabled({"c2"}, False)
+    indice, inicio = lugar_do_novo(mapa, -1)
+    assert indice == 3 and inicio == pytest.approx(3.0)
+
+
+def test_o_lugar_so_le_o_mapa():
+    mapa = _misto()
+    antes = _foto(mapa)
+    for bruto in (-1, 0, 4, 8, 99):
+        lugar_do_novo(mapa, bruto)
+    assert _foto(mapa) == antes
+
+
+@pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
+@pytest.mark.parametrize("bruto", [-1, 0, 2, 3, 99], ids=["sem-posicao", "comeco", "meio", "fim", "longe"])
+def test_criar_o_provisorio_no_lugar_pedido_entra_onde_a_barra_lateral_poria(tipo, bruto):
+    """As duas peças juntas, como a janela as usa: o provisório fica na posição que a barra lateral usaria ao salvar (`max(0, min(índice, len))`,
+    com o -1 virando `len`) e começa no instante que ela sugeriria."""
+    mapa = _mapa_com_o_fim_no_meio()
+    antes = _foto(mapa)
+    total = len(mapa.commands)
+    posicao_da_barra = total if bruto < 0 else max(0, min(bruto, total))
+    inicio_da_barra = (mapa.commands[bruto - 1].effective_end if bruto > 0 else 0.0) if 0 <= bruto <= total else mapa.latest_end()
+    indice, inicio = lugar_do_novo(mapa, bruto)
+    marca = _provisorio_com_inicio(mapa, indice, tipo, inicio)
+    assert marca.indice == posicao_da_barra
+    assert mapa.commands[marca.indice].start == pytest.approx(inicio_da_barra)
+    assert [c.id for c in mapa.commands if c.id != marca.id] == [d["id"] for d in antes]
 
 
 # ------------------------------------------------------------------------------------------------ confirmar

@@ -256,17 +256,37 @@ def novo_comando(tipo: InputType, inicio: float = 0.0, programa: str = "") -> Co
     return comando
 
 
-def criar_provisorio(mapa: AutomationMap, indice: int, tipo: InputType, programa: str = "") -> Marca:
+def lugar_do_novo(mapa: AutomationMap, bruto: int) -> tuple[int, float | None]:
+    """Em que posição da lista o comando novo entra e de que instante começa, dado o índice `bruto` que a tabela calcula (o do botão ＋:
+    `CommandTableWidget.indice_de_insercao`). Devolve (posição, início) para `criar_provisorio`, do jeito que a barra lateral decide
+    (`_show_command_sidebar` e o `save` dela, em main_window.py):
+
+    - de 0 ao tamanho da lista: entra aí e o início é o da regra do anterior (devolve `None`: o `criar_provisorio` o calcula);
+    - o -1 ("sem posição escolhida") e o que passa do tamanho da lista (a pré-visualização de uma gravação conta linhas além dela): entra no
+      FIM da lista e começa no fim do MAPA (`latest_end()`, que não é o fim do último da lista quando um comando do meio termina depois);
+    - lista vazia: a primeira posição, com o início da regra do anterior (0).
+
+    Só lê o mapa."""
+    total = len(mapa.commands)
+    if 0 <= bruto <= total:
+        return bruto, None
+    return total, (mapa.latest_end() if total else None)
+
+
+def criar_provisorio(mapa: AutomationMap, indice: int, tipo: InputType, programa: str = "", inicio: float | None = None) -> Marca:
     """Põe no mapa, na posição `indice` (de 0 a `len(mapa.commands)`; o "no fim" é o tamanho da lista), o comando novo DESATIVADO, e devolve a
     marca dele. Desativado (F49), a execução, o teste e a pré-visualização o ignoram; válido, `mapa.validate()` não ganha erro por causa dele.
 
     O início é o fim do comando anterior da lista (`effective_end`, ativado ou não), e 0 na primeira posição: a regra da barra lateral
-    (`_show_command_sidebar`, em main_window.py). Ninguém é empurrado. IndexError: posição fora do mapa (o negativo do Python não vale);
-    ValueError: as da fábrica. Nos dois casos o mapa não é tocado."""
+    (`_show_command_sidebar`, em main_window.py). Quando o chamador passa `inicio` (inclusive o 0), ele vale no lugar dessa regra: é como a
+    janela leva ao provisório a outra regra da barra, a de "sem posição escolhida", que começa no fim do MAPA (`latest_end()`). Ninguém é
+    empurrado. IndexError: posição fora do mapa (o negativo do Python não vale); ValueError: as da fábrica, o `inicio` que não é um instante
+    entre elas. Nos dois casos o mapa não é tocado."""
     total = len(mapa.commands)
     if not 0 <= indice <= total:
         raise IndexError(f"posição {indice} fora do mapa (de 0 a {total})")
-    inicio = mapa.commands[indice - 1].effective_end if indice > 0 else 0.0
+    if inicio is None:
+        inicio = mapa.commands[indice - 1].effective_end if indice > 0 else 0.0
     comando = novo_comando(tipo, inicio, programa)       # recusa antes de tocar o mapa
     comando.enabled = False
     mapa.insert_command(comando, indice)
