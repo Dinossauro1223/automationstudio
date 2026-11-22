@@ -1318,7 +1318,7 @@ def catalogo() -> list[Mutante]:
            L("            self._seguradas.discard(identidade)", "        return consumida"), L("            self._seguradas.discard(identidade)", "        return False")))
     add(_m("TKL10", "teclado", "navegando, qualquer tecla consulta a janela (a digitação comum passa a custar uma consulta e pode ser consumida)",
            "T3-4: só as quatro teclas da navegação consultam a porta", TKL,
-           L("            if chave_da_tecla(tecla) not in _NAVEGACAO:", "                return False  # a digitação comum não custa uma consulta à janela"),
+           L("            if chave not in _NAVEGACAO:", "                return False  # a digitação comum não custa uma consulta à janela"),
            L("            if False:", "                return False")))
     add(_m("TKL11", "teclado", "sem linha selecionada a tecla da navegação é consumida", "T3-4: sem linha selecionada segue o caminho antigo", TKL,
            L("            if selecionadas == 0:", "                return False"), L("            if selecionadas == 0:", "                return True")))
@@ -1335,7 +1335,8 @@ def catalogo() -> list[Mutante]:
            '            texto = ""  # só o Enter confirma: as outras teclas são do editor'))
     # a ligação: o que faz com os efeitos
     add(_m("TKL17", "teclado", "descartar uma edição não sobe a geração (o resto dos efeitos dela ainda roda)", "T3-13: uma edição descartada no meio não abre editor", TKL,
-           "            self._geracao += 1", "            pass"))
+           L("        if resposta.efeitos:", "            self._geracao += 1  # havia uma edição: se este descarte veio no meio dos efeitos de outra chamada, o resto deles já não vale"),
+           L("        if resposta.efeitos:", "            pass  # havia uma edição: se este descarte veio no meio dos efeitos de outra chamada, o resto deles já não vale")))
     add(_m("TKL18", "teclado", "os efeitos ignoram a geração (rodam mesmo depois do descarte)", "T3-13: uma edição descartada no meio não abre editor", TKL,
            "            if self._geracao != geracao:", "            if False:"))
     add(_m("TKL19", "teclado", "um efeito sem tratamento é pulado em silêncio", "T3-13: efeito desconhecido é erro, nunca silêncio", TKL,
@@ -1369,8 +1370,8 @@ def catalogo() -> list[Mutante]:
     add(_m("TKL32", "teclado", "um erro deixa a tecla seguir para o Qt", "T3-13: a tecla do erro é consumida", TKL,
            L("            self._falhou(erro)", "            consumida = True"), L("            self._falhou(erro)", "            consumida = False")))
     add(_m("TKL33", "teclado", "um erro na limpeza de um erro escapa", "T3-13: a limpeza de um erro não levanta de novo", TKL,
-           "        except Exception as erro:  # noqa: BLE001 - a limpeza de um erro não pode ter erro que escape",
-           "        except ZeroDivisionError as erro:  # noqa: BLE001 - a limpeza de um erro não pode ter erro que escape"))
+           L("            chamada()", "        except Exception as erro:  # noqa: BLE001 - a limpeza de um erro não pode ter erro que escape"),
+           L("            chamada()", "        except ZeroDivisionError as erro:  # noqa: BLE001 - a limpeza de um erro não pode ter erro que escape")))
     # a ligação: o que diz na barra de status
     add(_m("TKL34", "teclado", "a frase do que mudou aparece antes da dica da navegação (e a dica a cobre)", "T3-12: a frase aparece depois da dica da navegação", TKL,
            '            self._pendente = f"{descricao}.{aviso} Ctrl+Z desfaz."',
@@ -1412,12 +1413,12 @@ def catalogo() -> list[Mutante]:
     add(_m("TKL50", "teclado", "'capturando' vale para qualquer edição", "T3-10: só a captura distingue o teclado numérico", TKL,
            "        return self._controlador.estado == Estado.TECLA", "        return self._controlador.estado != Estado.NAVEGANDO"))
     add(_m("TKL51", "teclado", "'editando' vale só na captura de tecla", "T3-9: o Esc do aplicativo cede em qualquer edição", TKL,
-           "        return self._controlador.estado != Estado.NAVEGANDO", "        return self._controlador.estado == Estado.TECLA"))
+           "        return self._seletor.aberto or self._controlador.estado != Estado.NAVEGANDO",
+           "        return self._seletor.aberto or self._controlador.estado == Estado.TECLA"))
     add(_m("TKL52", "teclado", "'descartar' não faz nada", "T3-8: descartar acaba com a edição em curso", TKL,
            "        self._guardado(self._descartando)", "        pass"))
     add(_m("TKL53", "teclado", "o fim da edição não mostra a dica da navegação", "T3-9: ao terminar volta a dica da navegação", TKL,
-           L("        self._porta.desmarcar()", "        self._porta.dica(DICA_NAVEGANDO, 0.0)", "        self._mostrar_pendente()"),
-           L("        self._porta.desmarcar()", "        self._mostrar_pendente()")))
+           L("        self._porta.dica(DICA_NAVEGANDO, 0.0)", "        self._mostrar_pendente()"), "        self._mostrar_pendente()"))
     # o que se grava no mapa (teclado_aplicar.py)
     add(_m("TKA01", "teclado", "marcar aceita o índice negativo (o último comando)", "T3-6: índice fora do mapa é erro", TKA,
            "    if not 0 <= indice < len(mapa.commands):", "    if not indice < len(mapa.commands):"))

@@ -438,14 +438,21 @@ class TecladoDaJanela(QObject):
         resultado = teclado_aplicar.confirmar_provisorio(mapa, provisorio)
         if resultado.ok:
             self._provisorio, self._selecao_antes = None, []
-            self._refazer_a_tabela(provisorio.indice)
-            self._tabela.map_changed.emit(rotulo)
+            try:
+                self._refazer_a_tabela(provisorio.indice)
+            finally:
+                # O comando JÁ está ativo no mapa: o aviso (arquivo e histórico) sai mesmo que refazer a tabela estoure, senão ele existiria sem
+                # estar no arquivo nem no Ctrl+Z, e a ligação, que então diz "a mudança foi gravada", mentiria (T3b, A6).
+                self._tabela.map_changed.emit(rotulo)
         return resultado
 
-    def remover_novo(self) -> None:
+    def remover_novo(self) -> bool:
         """Tira o provisório do mapa e devolve a tabela como estava: o mapa idêntico ao de antes (`teclado_aplicar.remover_provisorio`), nada salvo e nada
         no histórico, a rolagem preservada e a seleção reapontada PELO COMANDO (T3b-9): se o dono clicou em outro comando, é ele que continua
         selecionado; se não, volta a seleção de antes do comando novo. Pode ser chamada à toa (sem provisório não faz nada).
+
+        Devolve True se havia um provisório pendente (tirado, ou agendado para tirar: veja abaixo) e False se não havia. A ligação precisa disso para
+        dizer a verdade quando a confirmação estoura: se depois do erro já não há provisório, a janela chegou a ativar o comando (T3b, A6).
 
         Chamada de dentro de um aviso do Qt (a seleção mudou, o foco saiu: `_numa_notificacao`), a remoção acontece LOGO DEPOIS, no laço de eventos. O
         clique que mudou a seleção ainda está sendo tratado pela tabela, que depois do aviso seleciona "a linha que o dono clicou" pelo NÚMERO dela
@@ -453,11 +460,12 @@ class TecladoDaJanela(QObject):
         provisorio, antes = self._provisorio, self._selecao_antes
         self._provisorio, self._selecao_antes = None, []
         if provisorio is None:
-            return
+            return False
         if self._notificando:
             QTimer.singleShot(0, partial(self._tirar_o_provisorio, provisorio, antes))
         else:
             self._tirar_o_provisorio(provisorio, antes)
+        return True
 
     @_seguro()
     def _tirar_o_provisorio(self, provisorio, antes: list[str]) -> None:

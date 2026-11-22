@@ -31,7 +31,7 @@ from automationstudio.core import (MOUSE_BUTTON_NAMES, ActionType, AutomationMap
 from automationstudio.teclado_aplicar import (BOTAO_PADRAO, DURACAO_PADRAO, MENSAGEM_MUDOU, TECLA_PADRAO, TEXTO_PADRAO, TIPOS_DO_NOVO, Marca,
                                               Resultado, aplicar_alvo, aplicar_espera, aplicar_tempo, aplicar_texto, confirmar_provisorio,
                                               criar_provisorio, lugar_do_novo, marcar, nome_do_processo, novo_comando, remover_provisorio,
-                                              resumo_do_comando)
+                                              resumo_do_comando, resumo_do_conteudo)
 from automationstudio.teclado_edicao import TETO, formatar_segundos, linha_info_de
 
 MAPAS = ["Click genshin", "Exemplo — Primeira automação", "Flins combo"]
@@ -1208,6 +1208,39 @@ def test_o_resumo_de_um_tipo_fora_dos_quatro_e_generico_e_o_resumo_so_le():
     antes = espera.to_dict()
     assert resumo_do_comando(espera) == "comando"
     assert espera.to_dict() == antes
+
+
+# O resumo do CONTEÚDO (tipo, alvo, texto) é o que a ligação usa para dizer "Comando novo criado no #2: tecla Q": ela guarda o que o dono escolheu
+# e não lê o comando de volta do mapa. As duas formas têm de dizer sempre o mesmo, senão a frase da barra de status contraria a tabela.
+@pytest.mark.parametrize("tipo, alvo, texto, frase", [
+    (K, "Q", "", "tecla Q"),
+    (B, "right", "", "clique do botão direito"),
+    (B, "x2", "", "clique do botão lateral X2"),
+    (T, "", "olá", "texto «olá»"),
+    (T, "", "linha 1\nlinha 2\t fim", "texto «linha 1 linha 2 fim»"),
+    (T, "", "x" * 31, "texto «" + "x" * 30 + "…»"),
+    (A, "C:\\Windows\\System32\\notepad.exe", "", "abrir notepad.exe"),
+    (A, '"C:\\Program Files\\App\\app.exe"', "", "abrir app.exe"),
+    (A, "calc", "", "abrir calc"),
+    (M, "", "", "comando"),
+    (W, "", "", "comando"),
+], ids=["tecla", "botao-direito", "lateral-2", "texto", "texto-de-varias-linhas", "texto-longo", "aplicativo-com-caminho", "aplicativo-com-aspas",
+        "aplicativo-so-o-nome", "mover", "esperar"])
+def test_o_resumo_do_conteudo_diz_a_frase_do_comando_que_tem_esse_conteudo(tipo, alvo, texto, frase):
+    assert resumo_do_conteudo(tipo, alvo, texto) == frase
+    assert resumo_do_conteudo(tipo, alvo, texto) == resumo_do_comando(Command(type=tipo, target=alvo, text=texto))
+
+
+def test_o_resumo_do_conteudo_tem_alvo_e_texto_opcionais():
+    assert resumo_do_conteudo(K, "Q") == "tecla Q"
+    assert resumo_do_conteudo(T, texto="oi") == "texto «oi»"
+
+
+@pytest.mark.parametrize("nome", MAPAS, ids=IDS_MAPAS)
+def test_nos_mapas_reais_o_resumo_do_conteudo_e_o_do_comando_em_todos_os_comandos(legacy_maps, nome):
+    mapa = map_from_json(legacy_maps[nome])
+    for comando in mapa.commands:
+        assert resumo_do_conteudo(comando.type, comando.target, comando.text) == resumo_do_comando(comando), comando.id
 
 
 # ------------------------------------------------------------------------------------------------ os mapas reais e a varredura

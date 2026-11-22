@@ -18,7 +18,7 @@ import pytest
 
 from automationstudio import teclado_edicao as te
 from automationstudio.core import ActionType, AutomationMap, Command, InputType, map_from_json
-from automationstudio.teclado_edicao import (JANELA_ENTER_DUPLO, LIMITE_TOQUE, ROTULOS, TECLAS_DO_ESTADO, TEMPO_MINIMO, TETO,
+from automationstudio.teclado_edicao import (DICA_NAVEGANDO, JANELA_ENTER_DUPLO, LIMITE_TOQUE, ROTULOS, TECLAS_DO_ESTADO, TEMPO_MINIMO, TETO,
                                              AbrirAplicativo, AbrirBarraLateral, AbrirTexto, AplicarAlvo, AplicarEspera,
                                              AplicarTempo, AplicarTexto, Bip, Cancelar, Desmarcar, Dica, EdicaoPorTeclado,
                                              EditarCelula, Estado, FecharEditor, IniciarCaptura, LinhaInfo, Marcar,
@@ -990,10 +990,19 @@ def test_a_chave_de_uma_tecla(tecla, chave):
     assert chave_da_tecla(tecla) == chave
 
 
-def test_a_dica_da_navegacao_cita_os_quatro_atalhos():
+def test_a_dica_da_navegacao_cita_os_quatro_atalhos_do_controlador_e_o_insert_da_ligacao():
+    """O Insert (T3b) é da ligação, não do controlador: fica fora de TECLAS_DO_ESTADO (o teste acima prova que a tabela é o que o controlador FAZ), mas
+    a barra de status tem de ensiná-lo junto com os outros."""
     dica = dica_do_estado(Estado.NAVEGANDO)
-    for trecho in ("Enter", "'", "F2", "Shift+Enter"):
+    for trecho in ("Enter", "'", "F2", "Shift+Enter", "Insert"):
         assert trecho in dica
+    assert "INSERT" not in TECLAS_DO_ESTADO[Estado.NAVEGANDO]
+
+
+def test_a_dica_da_navegacao_e_a_frase_exata_da_ficha_do_t3b():
+    assert DICA_NAVEGANDO == ("Enter edita este comando  ·  Insert cria um comando  ·  ' edita a espera antes dele  ·  F2 edita a célula  ·  "
+                              "Shift+Enter abre os detalhes")
+    assert dica_do_estado(Estado.NAVEGANDO) == DICA_NAVEGANDO
 
 
 # ================================================================================================ o texto dos segundos e a pureza do módulo

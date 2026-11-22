@@ -396,3 +396,223 @@ def test_a_remocao_vinda_de_um_aviso_do_qt_e_adiada():                          
     for nome in ("_selecao_mudou", "_foco_mudou"):
         metodo = _metodo(fonte, "TecladoDaJanela", nome)
         assert metodo is not None and _tem_o_with(metodo, "self._numa_notificacao()"), f"`{nome}` não marca que está dentro de um aviso do Qt (`with self._numa_notificacao():`)"
+
+
+# ================================================================================================ T3b, camada 5b: a ligação do Insert
+# Ficha: md/FICHA_TECLADO_T3B_25_9.md (T3b-4, T3b-7, T3b-12 e a seção 11, A6). O comportamento é provado sem Qt em tests/unit/test_teclado_ligacao.py (a
+# porta falsa, o controlador de verdade e uma varredura de sequências); aqui ficam as ligações de CÓDIGO que um refatorador poderia desfazer e que a
+# varredura só pegaria por sorte: quem confirma, quem remove, e o que o erro pode (e não pode) chamar.
+def _tabela_de_tratamento(fonte: str, nome: str) -> dict[str, str]:
+    """O dicionário de módulo `nome` (`{Efeito: "metodo"}`) lido do código: o nome da classe do efeito -> o do método que o trata."""
+    for no in ast.parse(fonte).body:
+        if isinstance(no, ast.AnnAssign):
+            alvo, valor = no.target, no.value
+        elif isinstance(no, ast.Assign) and len(no.targets) == 1:
+            alvo, valor = no.targets[0], no.value
+        else:
+            continue
+        if isinstance(alvo, ast.Name) and alvo.id == nome and isinstance(valor, ast.Dict):
+            return {chave.id: v.value for chave, v in zip(valor.keys, valor.values) if isinstance(chave, ast.Name) and isinstance(v, ast.Constant)}
+    return {}
+
+
+def _alcanca(fonte: str, classe: str, inicio: str, alvo: str) -> bool:
+    """O método `inicio` da classe chama `alvo` (escrito como no código, "self._porta.remover_novo"), direto ou por outro método da MESMA classe
+    (`self.<metodo>(...)`, em qualquer profundidade). Um método auxiliar não esconde a chamada."""
+    metodos = _metodos(fonte, classe)
+    vistos, fila = set(), [inicio]
+    while fila:
+        nome = fila.pop()
+        if nome in vistos:
+            continue
+        vistos.add(nome)
+        metodo = _metodo(fonte, classe, nome)
+        if metodo is None:
+            continue
+        chamadas = _chamadas(metodo)
+        if alvo in chamadas:
+            return True
+        fila.extend(c[len("self."):] for c in chamadas if c.startswith("self.") and c.count(".") == 1 and c[len("self."):] in metodos)
+    return False
+
+
+def _chamadores(fonte: str, classe: str, alvo: str) -> list[str]:
+    """Os métodos da classe que chamam `alvo` DIRETAMENTE, em ordem alfabética."""
+    return sorted(nome for nome in _metodos(fonte, classe) if alvo in _chamadas(_metodo(fonte, classe, nome)))
+
+
+def _chamadas_da_porta_sem_guarda(metodo) -> list[str]:
+    """As chamadas `self._porta.*` do método que não estão dentro de um `lambda` (que `_tentar` roda protegido) nem do corpo de um `try`: se uma
+    delas levantar, a exceção escapa para o Qt."""
+    achados: list[str] = []
+
+    def visitar(no, protegido: bool) -> None:
+        nome = _nome_da_chamada(no)
+        if nome is not None and nome.startswith("self._porta.") and not protegido:
+            achados.append(nome)
+        if isinstance(no, ast.Try):
+            for filho in no.body:
+                visitar(filho, True)
+            for filho in (*no.handlers, *no.orelse, *no.finalbody):
+                visitar(filho, protegido)
+            return
+        for filho in ast.iter_child_nodes(no):
+            visitar(filho, protegido or isinstance(no, ast.Lambda))
+
+    visitar(metodo, False)
+    return achados
+
+
+def _emite_no_finally(metodo) -> bool:
+    """O método tem uma chamada `....map_changed.emit(...)` dentro do `finally` de um `try`."""
+    return any(isinstance(no, ast.Try) and any((_nome_da_chamada(sub) or "").endswith("map_changed.emit") for item in no.finalbody for sub in ast.walk(item))
+               for no in ast.walk(metodo))
+
+
+_FONTE_SINTETICA_DA_LIGACAO = '''
+_TRATAMENTO = {Marcar: "_marcar", Desmarcar: "_fim", Cancelar: "_fim"}
+_OUTRA: dict[type, str] = {Dica: "_dica"}
+
+
+class Ligacao:
+    def _fim(self):
+        self._acabar()
+
+    def _acabar(self):
+        self._porta.remover_novo()
+
+    def _sem_o_remover(self):
+        self._porta.desmarcar()
+
+    def _por_dois_saltos(self):
+        self._ajuda()
+
+    def _ajuda(self):
+        self._acabar()
+
+    def _protegida(self):
+        self._tentar("x", lambda: self._porta.bip())
+        try:
+            self._porta.dica("a")
+        except Exception:
+            self._porta.limpar_dica()
+        finally:
+            self._porta.desmarcar()
+
+    def _solta(self):
+        self._porta.bip()
+        self._porta.dica("b")
+        for x in (1, 2):
+            self._porta.marcar(x)
+
+    def _confirma(self):
+        self._porta.confirmar_novo("x")
+        self._tentar("y", lambda: self._porta.confirmar_novo("z"))
+'''
+
+_FONTE_SINTETICA_DA_JANELA = '''
+class Janela:
+    def com_finally(self):
+        try:
+            self._refazer()
+        finally:
+            self._tabela.map_changed.emit("x")
+
+    def sem_finally(self):
+        self._refazer()
+        self._tabela.map_changed.emit("x")
+
+    def no_try_mas_nao_no_finally(self):
+        try:
+            self._tabela.map_changed.emit("x")
+        finally:
+            self._refazer()
+
+    def so_no_except(self):
+        try:
+            self._refazer()
+        except Exception:
+            self._tabela.map_changed.emit("x")
+'''
+
+
+def test_o_verificador_le_a_tabela_de_tratamento_e_segue_os_metodos_auxiliares():
+    assert _tabela_de_tratamento(_FONTE_SINTETICA_DA_LIGACAO, "_TRATAMENTO") == {"Marcar": "_marcar", "Desmarcar": "_fim", "Cancelar": "_fim"}
+    assert _tabela_de_tratamento(_FONTE_SINTETICA_DA_LIGACAO, "_OUTRA") == {"Dica": "_dica"}, "a tabela anotada (`x: dict[...] = {...}`) também se lê"
+    assert _tabela_de_tratamento(_FONTE_SINTETICA_DA_LIGACAO, "_NAO_EXISTE") == {}
+    alcanca = lambda inicio: _alcanca(_FONTE_SINTETICA_DA_LIGACAO, "Ligacao", inicio, "self._porta.remover_novo")  # noqa: E731
+    assert alcanca("_acabar") and alcanca("_fim"), "direto e por um método auxiliar"
+    assert alcanca("_por_dois_saltos"), "por dois saltos"
+    assert not alcanca("_sem_o_remover"), "um método que não chega à chamada reprova"
+    assert not alcanca("_nao_existe"), "um método que não existe reprova (o teste não passa no vazio)"
+    assert _chamadores(_FONTE_SINTETICA_DA_LIGACAO, "Ligacao", "self._porta.remover_novo") == ["_acabar"]
+    assert _chamadores(_FONTE_SINTETICA_DA_LIGACAO, "Ligacao", "self._acabar") == ["_ajuda", "_fim"]
+    assert _chamadores(_FONTE_SINTETICA_DA_LIGACAO, "Ligacao", "self._porta.confirmar_novo") == ["_confirma"], "um método só, mesmo com duas chamadas"
+
+
+def test_o_verificador_ve_a_chamada_da_porta_sem_guarda():
+    metodo = lambda nome: _metodo(_FONTE_SINTETICA_DA_LIGACAO, "Ligacao", nome)  # noqa: E731
+    assert _chamadas_da_porta_sem_guarda(metodo("_solta")) == ["self._porta.bip", "self._porta.dica", "self._porta.marcar"]
+    assert _chamadas_da_porta_sem_guarda(metodo("_confirma")) == ["self._porta.confirmar_novo"], "a do `lambda` é protegida, a direta não"
+    assert _chamadas_da_porta_sem_guarda(metodo("_protegida")) == ["self._porta.limpar_dica", "self._porta.desmarcar"], (
+        "só o corpo do `try` e o `lambda` protegem: o `except` e o `finally` são desprotegidos")
+    assert _chamadas_da_porta_sem_guarda(metodo("_sem_o_remover")) == ["self._porta.desmarcar"]
+    assert _chamadas_da_porta_sem_guarda(metodo("_fim")) == []
+
+
+def test_o_verificador_ve_o_aviso_no_finally():
+    metodo = lambda nome: _metodo(_FONTE_SINTETICA_DA_JANELA, "Janela", nome)  # noqa: E731
+    assert _emite_no_finally(metodo("com_finally"))
+    assert not _emite_no_finally(metodo("sem_finally"))
+    assert not _emite_no_finally(metodo("no_try_mas_nao_no_finally")), "o aviso no corpo do `try` não é o do `finally`"
+    assert not _emite_no_finally(metodo("so_no_except"))
+
+
+def test_so_o_fim_da_edicao_confirma_o_comando_novo():                                                                       # T3b-4, T3b-7
+    """UM método confirma (`_acabar_o_novo`) e só dois caminhos chegam a ele (o fim da edição e o descarte na criação): nenhum tratamento de efeito, de
+    erro ou de tecla cria um comando por conta própria."""
+    fonte = LIGACAO.read_text(encoding="utf-8")
+    assert _chamadores(fonte, "LigacaoDoTeclado", "self._porta.confirmar_novo") == ["_acabar_o_novo"], "quem confirma o comando novo"
+    assert _chamadores(fonte, "LigacaoDoTeclado", "self._acabar_o_novo") == ["_descartando", "_fim_da_edicao"], "quem encerra o comando novo"
+
+
+def test_toda_saida_do_comando_novo_que_nao_confirma_remove_o_provisorio():                                                  # T3b-4, T3b-12
+    fonte = LIGACAO.read_text(encoding="utf-8")
+    tratamento = _tabela_de_tratamento(fonte, "_TRATAMENTO")
+    assert tratamento.get("Cancelar") == "_fim_da_edicao" and tratamento.get("Desmarcar") == "_fim_da_edicao", (
+        f"o Desmarcar e o Cancelar do controlador não vão os dois para `_fim_da_edicao`: {tratamento}")
+    assert _alcanca(fonte, "LigacaoDoTeclado", "_acabar_o_novo", "self._porta.confirmar_novo"), "`_acabar_o_novo` não confirma"
+    for saida in ("_acabar_o_novo", "_fim_da_edicao", "_descartando", "_falhou"):
+        assert _alcanca(fonte, "LigacaoDoTeclado", saida, "self._porta.remover_novo"), (
+            f"`{saida}` não chega a `Porta.remover_novo`: sobraria um comando provisório (desativado) no mapa")
+
+
+def test_o_fim_da_edicao_e_o_descarte_passam_pelo_encerramento_do_comando_novo():                                            # T3b-4
+    fonte = LIGACAO.read_text(encoding="utf-8")
+    for saida in ("_fim_da_edicao", "_descartando"):
+        assert "self._acabar_o_novo" in _chamadas(_metodo(fonte, "LigacaoDoTeclado", saida)), f"`{saida}` não chama `_acabar_o_novo`"
+
+
+def test_a_limpeza_do_erro_nao_deixa_a_porta_levantar_de_novo():                                                             # T3-13, T3b-12
+    """O `_falhou` é o último recurso: uma chamada à porta sem guarda ali, e uma exceção escaparia para o filtro de eventos do Qt."""
+    falhou = _metodo(LIGACAO.read_text(encoding="utf-8"), "LigacaoDoTeclado", "_falhou")
+    assert falhou is not None, "LigacaoDoTeclado não tem `_falhou`"
+    assert _chamadas_da_porta_sem_guarda(falhou) == [], "`_falhou` chama a porta sem `_tentar` nem `try`"
+
+
+def test_remover_novo_diz_se_havia_um_provisorio_na_porta_e_na_janela():                                                   # A6
+    """A ligação conclui "a mudança foi gravada" quando a confirmação estoura e `remover_novo` responde que não havia provisório: o `bool` é parte do contrato."""
+    ligacao = _metodo(LIGACAO.read_text(encoding="utf-8"), "Porta", "remover_novo")
+    assert ligacao is not None and ligacao.returns is not None and ast.unparse(ligacao.returns) == "bool", "`Porta.remover_novo` não devolve `bool`"
+    janela = _metodo(TECLADO_UI.read_text(encoding="utf-8"), "TecladoDaJanela", "remover_novo")
+    assert janela is not None and janela.returns is not None and ast.unparse(janela.returns) == "bool", "`TecladoDaJanela.remover_novo` não devolve `bool`"
+    devolvidos = {ast.unparse(no.value) for no in ast.walk(janela) if isinstance(no, ast.Return) and no.value is not None}
+    assert {"True", "False"} <= devolvidos, f"`remover_novo` da janela tem de devolver True (havia) e False (não havia): {sorted(devolvidos)}"
+
+
+def test_a_confirmacao_da_janela_avisa_o_mapa_mesmo_se_a_tabela_falhar():                                                  # A6
+    """Depois que o comando foi ativado, o `map_changed` (arquivo e histórico) sai num `finally`: se refazer a tabela estourar, o comando existe e
+    a ligação diz "gravada"; sem o aviso ele existiria sem estar no arquivo nem no histórico."""
+    confirmar = _metodo(TECLADO_UI.read_text(encoding="utf-8"), "TecladoDaJanela", "confirmar_novo")
+    assert confirmar is not None and _avisos_da_janela(confirmar) == 1, "`confirmar_novo` tem de avisar a janela exatamente uma vez"
+    assert _emite_no_finally(confirmar), "o `map_changed.emit` de `confirmar_novo` não está num `finally`"

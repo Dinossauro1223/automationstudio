@@ -328,15 +328,22 @@ def _curto(texto) -> str:
     return linha if len(linha) <= _RESUMO_MAX else linha[:_RESUMO_MAX] + "…"
 
 
-def resumo_do_comando(comando: Command) -> str:
-    """A frase curta de um comando para a barra de status ("tecla Q", "clique do botão direito", "texto «olá»", "abrir notepad.exe").
-    Só lê. O texto vira uma linha só (espaços e quebras juntados) e passa de 30 caracteres com "…"."""
-    if comando.type == InputType.KEY:
-        return f"tecla {comando.target}"
-    if comando.type == InputType.MOUSE_BUTTON:
-        return f"clique do botão {rotulo_do_botao(comando.target)}"
-    if comando.type == InputType.TEXT:
-        return f"texto «{_curto(comando.text)}»"
-    if comando.type == InputType.APP_OPEN:
-        return f"abrir {nome_do_processo(comando.target) or normalized_app_target(comando.target)}"
+def resumo_do_conteudo(tipo: InputType, alvo: str = "", texto: str = "") -> str:
+    """A frase curta de um comando para a barra de status ("tecla Q", "clique do botão direito", "texto «olá»", "abrir notepad.exe"), dada só pelo
+    CONTEÚDO dele: o tipo, o alvo (a tecla, o botão ou o programa) e o texto. É o que a ligação tem do comando novo (a ficha que a janela devolveu, com o
+    que foi gravado depois), sem precisar ler o comando do mapa. Só lê. O texto vira uma linha só (espaços e quebras juntados) e passa de 30 caracteres
+    com "…"; os tipos sem conteúdo simples dizem só "comando"."""
+    if tipo == InputType.KEY:
+        return f"tecla {alvo}"
+    if tipo == InputType.MOUSE_BUTTON:
+        return f"clique do botão {rotulo_do_botao(alvo)}"
+    if tipo == InputType.TEXT:
+        return f"texto «{_curto(texto)}»"
+    if tipo == InputType.APP_OPEN:
+        return f"abrir {nome_do_processo(alvo) or normalized_app_target(alvo)}"
     return "comando"
+
+
+def resumo_do_comando(comando: Command) -> str:
+    """A frase curta de um comando do mapa: a de `resumo_do_conteudo` com o tipo, o alvo e o texto dele. Só lê."""
+    return resumo_do_conteudo(comando.type, comando.target, comando.text)
