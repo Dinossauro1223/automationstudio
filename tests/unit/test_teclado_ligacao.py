@@ -1826,6 +1826,18 @@ def test_b_no_seletor_abre_a_barra_lateral_no_lugar_do_botao_sem_criar_nada():
     assert ligacao.editando() is False
 
 
+def test_depois_do_b_a_edicao_de_um_comando_de_verdade_continua_sendo_comum(sem_erro_do_teclado):
+    """O B abre a barra lateral e não cria nada: a ligação não pode ficar achando que há um comando novo no ar. Se ficasse, a próxima edição, de um comando de
+    verdade, seria gravada como a de um provisório (sem a frase, com o passo do histórico errado) e acabaria REMOVIDA em vez de acabada."""
+    ligacao, porta, _ = _no_seletor(selecionadas=(0,))
+    _apertar(ligacao, LETRA["B"])
+    assert ligacao._novo is False
+    porta.esquecer()
+    _digitar(ligacao, ENTER, Tecla("W", "w"), Tecla("W", "w"))
+    assert porta.emissoes == ["Editar tecla"] and porta.ultima_dica(temporaria=True) == "Tecla trocada para W. Ctrl+Z desfaz."
+    assert not {"criar_novo", "confirmar_novo", "remover_novo"} & set(porta.nomes())
+
+
 def test_ganhar_o_foco_com_o_seletor_aberto_nao_cobre_a_frase_dele_com_a_dica_da_navegacao():
     ligacao, porta, _ = _no_seletor()
     ligacao.ganhou_foco()
@@ -2107,7 +2119,8 @@ def test_confirmacao_recusada_remove_o_provisorio_e_diz_por_que(sem_erro_do_tecl
     porta.esquecer()
     _apertar(ligacao, LETRA["A"])
     assert porta.chamadas[:3] == [("desmarcar",), ("confirmar_novo", ROTULO_NOVO), ("remover_novo",)]
-    assert "Nada foi criado" in porta.ultima_dica(temporaria=True)
+    dica = porta.ultima_dica(temporaria=True)
+    assert dica.startswith("O comando novo não ficou válido (") and dica.endswith("). Nada foi criado."), "a frase é a do modelo, com o motivo, e não a genérica"
     assert _foto_do_mapa(porta) == antes and porta.emissoes == [] and porta.selecionadas == [0] and ligacao.editando() is False
 
 
@@ -2128,6 +2141,22 @@ def test_descartar_no_meio_de_criar_novo_remove_o_provisorio_e_nao_abre_a_edicao
     assert _apertar(ligacao, LETRA["T"]) is True
     assert porta.chamadas == [("criar_novo", K), ("remover_novo",), ("dica", DICA_NAVEGANDO, 0.0), ("dica", CANCELADO, 6.0)]
     assert _foto_do_mapa(porta) == antes and porta.provisorio is None and ligacao.editando() is False and porta.atalhos_suspensos is False
+
+
+def test_o_descarte_da_fase_de_criacao_remove_volta_a_dica_diz_que_cancelou_e_nunca_confirma(sem_erro_do_teclado):
+    """Prova, com o estado posto à mão, o que o `_descartando` da fase de criação faz SOZINHO, sem depender do que as outras peças garantem hoje: o provisório
+    sai, a dica da navegação volta, a frase do cancelamento aparece na própria chamada, e a ligação NÃO confirma nem com a ficha do comando já guardada
+    (T3b-9: um descarte nunca confirma). Hoje só o Qt, de dentro de `criar_novo`, chega a essa fase, e ali a ficha ainda é None e o descarte vem de dentro de
+    um efeito, que mostra a frase pendente no fim: sem este teste, a confirmação indevida e a frase esquecida seriam defeitos invisíveis."""
+    ligacao, porta, _ = _nova(selecionadas=(0,))
+    antes = _foto_do_mapa(porta)
+    ficha = porta.criar_novo(K)                       # o provisório entra no mapa, como a janela de verdade faria
+    ligacao._novo, ligacao._criando, ligacao._ficha = True, True, ficha
+    porta.esquecer()
+    ligacao.descartar()
+    assert porta.chamadas == [("remover_novo",), ("dica", DICA_NAVEGANDO, 0.0), ("dica", CANCELADO, 6.0)]
+    assert "confirmar_novo" not in porta.nomes() and porta.provisorio is None and porta.emissoes == [] and _foto_do_mapa(porta) == antes
+    assert ligacao._novo is False and ligacao._criando is False and ligacao.editando() is False
 
 
 def test_descartar_no_meio_do_marcar_do_comando_novo_cancela_a_criacao(sem_erro_do_teclado):
@@ -2312,6 +2341,32 @@ def test_erro_na_criacao_com_a_remocao_tambem_falhando_nao_escapa_e_avisa(runtim
     porta.esquecer()
     _digitar(ligacao, INSERT, LETRA["T"], TECLA_Q, TECLA_Q)
     assert len(porta.mapa.commands) == 7 and porta.mapa.commands[1].enabled is True, "depois do erro duplo o Insert segue funcionando"
+
+
+def test_erro_antes_de_ativar_o_comando_com_a_remocao_tambem_falhando_nao_diz_que_a_mudanca_foi_gravada(runtime_log):
+    """A confirmação estoura ANTES de a janela ativar o comando e a remoção do provisório estoura também. Não há como saber o que ficou, mas nada indica que o
+    comando foi criado (se ficou, está desativado e válido, e o dono o apaga): o aviso é o de "nada foi gravado", nunca o de "gravada"."""
+    ligacao, porta, _ = _no_novo("T")
+    porta.falhar_em["confirmar_novo"] = RuntimeError("a confirmação travou")
+    porta.falhar_em["remover_novo"] = RuntimeError("a remoção travou")
+    _digitar(ligacao, TECLA_Q, TECLA_Q)
+    assert porta.ultima_dica(temporaria=True) == MENSAGEM_DO_ERRO
+    assert any("a confirmação travou" in linha for linha in runtime_log) and any("a remoção travou" in linha for linha in runtime_log)
+    assert ligacao.editando() is False and ligacao._novo is False and porta.emissoes == []
+    assert len(porta.mapa.commands) == 7 and porta.mapa.commands[1].enabled is False, "o provisório ficou, desativado: nada foi criado"
+
+
+def test_depois_de_confirmar_um_comando_novo_um_erro_qualquer_nao_e_tratado_como_erro_de_confirmacao(runtime_log):
+    """A ligação só está "confirmando" durante a chamada de `confirmar_novo`. Se o estado sobrasse depois dela, o próximo erro, de qualquer edição, tentaria
+    tirar um provisório que não existe e diria que a mudança foi gravada."""
+    ligacao, porta, _ = _no_novo("T")
+    _digitar(ligacao, TECLA_Q, TECLA_Q)
+    assert porta.mapa.commands[1].enabled is True and porta.emissoes == [ROTULO_NOVO] and ligacao._confirmando is False
+    porta.falhar_em["marcar"] = RuntimeError("falhou numa edição comum")
+    porta.esquecer()
+    assert _apertar(ligacao, ENTER) is True
+    assert porta.ultima_dica(temporaria=True) == MENSAGEM_DO_ERRO
+    assert "remover_novo" not in porta.nomes(), "não havia comando novo no ar: nada para remover"
 
 
 # ---------------------------------------------------------------------------------------------- T3b-14: o comando novo nunca tem tempo nem espera

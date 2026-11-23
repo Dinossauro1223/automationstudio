@@ -1289,14 +1289,61 @@ def catalogo() -> list[Mutante]:
     add(_m("TKE89", "teclado", "a chave de uma tecla põe o Shift antes do Ctrl", "T2: ordem Ctrl, Alt, Shift", TKE,
            '    prefixo = ("CTRL+" if tecla.ctrl else "") + ("ALT+" if tecla.alt else "") + ("SHIFT+" if tecla.shift else "")',
            '    prefixo = ("SHIFT+" if tecla.shift else "") + ("CTRL+" if tecla.ctrl else "") + ("ALT+" if tecla.alt else "")'))
+    # o comando novo (25.9, T3b): `abrir_novo` e as dicas do comando novo
+    add(_m("TKE90", "teclado", "o Enter duplo vale também para um comando novo", "T3b-8: o Enter duplo fica desligado para o comando novo", TKE,
+           "        return not self._novo and not self._outra and agora <= self._t_enter + JANELA_ENTER_DUPLO", "        return not self._outra and agora <= self._t_enter + JANELA_ENTER_DUPLO"))
+    add(_m("TKE91", "teclado", "abrir um comando novo no meio de uma edição não é erro", "T3b-4: o comando novo só se abre navegando", TKE,
+           L("        if self._estado != Estado.NAVEGANDO:", "            raise ValueError(f\"não se abre"), L("        if False:", "            raise ValueError(f\"não se abre")))
+    add(_m("TKE92", "teclado", "abrir_novo aceita um tipo que o teclado não cria", "T3b-10: mover, rolar e esperar ficam na barra lateral", TKE,
+           L("        if linha.tipo not in (InputType.KEY, InputType.MOUSE_BUTTON, InputType.TEXT, InputType.APP_OPEN):", "            raise"), L("        if False:", "            raise")))
+    add(_m("TKE93", "teclado", "abrir_novo abre como uma edição comum", "T3b-8: a edição do comando novo é a do comando novo", TKE,
+           "        return self._abrir_conteudo(agora, linha, novo=True)", "        return self._abrir_conteudo(agora, linha, novo=False)"))
+    add(_m("TKE94", "teclado", "a edição não guarda que é a de um comando novo", "T3b-8: a edição guarda que é nova até o fim", TKE,
+           "        self._estado, self._linha, self._t_enter, self._novo = estado, linha, agora, novo", "        self._estado, self._linha, self._t_enter, self._novo = estado, linha, agora, False"))
+    add(_m("TKE95", "teclado", "a dica do texto novo diz \"Enter confirma\"", "T3b-8: as dicas do comando novo dizem \"cria\" e o que o Esc faz", TKE,
+           "Enter cria  ·  Esc cancela e não cria nada\"", "Enter confirma  ·  Esc cancela e não cria nada\""))
+    add(_m("TKE96", "teclado", "a dica da proposta de tecla nova diz \"confirmar\" em vez de \"criar o comando\"", "T3b-8: as dicas do comando novo dizem \"cria\" e o que o Esc faz", TKE,
+           "de novo para criar o comando, outra tecla", "de novo para confirmar, outra tecla"))
+    add(_m("TKE97", "teclado", "a dica da tecla nova não diz que o Esc não cria nada", "T3b-8: as dicas do comando novo dizem \"cria\" e o que o Esc faz", TKE,
+           "Aperte a tecla do comando novo  ·  Esc cancela e não cria nada (para", "Aperte a tecla do comando novo  ·  Esc cancela (para"))
+    add(_m("TKE98", "teclado", "a dica de um comando novo é a da edição comum", "T3b-8: as dicas do comando novo dizem \"cria\" e o que o Esc faz", TKE,
+           L("    if novo:", "        dica = _dica_do_novo(estado, proposta)"), L("    if False:", "        dica = _dica_do_novo(estado, proposta)")))
+    add(_m("TKE99", "teclado", "a dica da proposta de tecla de um comando novo é a da edição comum", "T3b-8: as dicas do comando novo dizem \"cria\" e o que o Esc faz", TKE,
+           "Dica(dica_do_estado(Estado.TECLA, linha, proposta=nome, novo=self._novo))", "Dica(dica_do_estado(Estado.TECLA, linha, proposta=nome))"))
+    add(_m("TKE100", "teclado", "o fim de uma edição não esquece que ela era a de um comando novo", "T3b-8: a edição seguinte, de um comando comum, tem Enter duplo e as dicas comuns", TKE,
+           "        self._novo = False      # a edição é a de um comando novo", "        pass      # a edição é a de um comando novo"))
+    add(_m("TKE101", "teclado", "a dica do texto de um comando novo é a da edição comum", "T3b-8: as dicas do comando novo dizem \"cria\" e o que o Esc faz", TKE,
+           "Dica(dica_do_estado(Estado.TEXTO, linha, novo=novo))", "Dica(dica_do_estado(Estado.TEXTO, linha))"))
+    add(_m("TKE102", "teclado", "a dica do aplicativo de um comando novo é a da edição comum", "T3b-8: as dicas do comando novo dizem \"cria\" e o que o Esc faz", TKE,
+           "Dica(dica_do_estado(Estado.APLICATIVO, linha, novo=novo))", "Dica(dica_do_estado(Estado.APLICATIVO, linha))"))
+    add(_m("TKE103", "teclado", "a dica do botão de um comando novo é a da edição comum", "T3b-8: as dicas do comando novo dizem \"cria\" e o que o Esc faz", TKE,
+           "Dica(dica_do_estado(Estado.BOTAO, linha, novo=novo))", "Dica(dica_do_estado(Estado.BOTAO, linha))"))
+    add(_m("TKE104", "teclado", "a dica da captura de um comando novo é a da edição comum", "T3b-8: as dicas do comando novo dizem \"cria\" e o que o Esc faz", TKE,
+           "Dica(dica_do_estado(Estado.TECLA, linha, novo=novo))", "Dica(dica_do_estado(Estado.TECLA, linha))"))
+    add(_m("TKE105", "teclado", "a dica do botão novo não diz que o Esc não cria nada", "T3b-8: as dicas do comando novo dizem \"cria\" e o que o Esc faz", TKE,
+           "        return \"← → trocam o botão  ·  Enter cria o comando  ·  Esc cancela e não cria nada\"", "        return \"← → trocam o botão  ·  Enter cria o comando  ·  Esc cancela\""))
+    add(_m("TKE106", "teclado", "a dica do aplicativo novo não diz que o Esc não cria nada", "T3b-8: as dicas do comando novo dizem \"cria\" e o que o Esc faz", TKE,
+           "        return \"Escolha o programa na janela que abriu  ·  Esc cancela e não cria nada\"", "        return \"Escolha o programa na janela que abriu  ·  Esc cancela\""))
+    add(_m("TKE107", "teclado", "a dica do texto novo não diz que o Esc não cria nada", "T3b-8: as dicas do comando novo dizem \"cria\" e o que o Esc faz", TKE,
+           "        return \"Digite o texto do comando novo  ·  Enter cria  ·  Esc cancela e não cria nada\"", "        return \"Digite o texto do comando novo  ·  Enter cria  ·  Esc cancela\""))
+    add(_m("TKE108", "teclado", "o controlador nunca diz que a edição é a de um comando novo", "T3b-4: a ligação sabe se a edição é a de um comando novo", TKE,
+           L("    def novo(self) -> bool:", "        \"\"\"A edição em andamento é a de um comando NOVO, aberta por `abrir_novo`? Fora de uma edição é False.\"\"\"", "        return self._novo"), L("    def novo(self) -> bool:", "        \"\"\"A edição em andamento é a de um comando NOVO, aberta por `abrir_novo`? Fora de uma edição é False.\"\"\"", "        return False")))
+    add(_m("TKE109", "teclado", "a dica da navegação não ensina o Insert", "T3b-1: a dica da navegação ensina o Insert", TKE,
+           "Enter edita este comando  ·  Insert cria um comando  ·  ' edita", "Enter edita este comando  ·  ' edita"))
 
     # ---- a ligação da edição pelo teclado com a janela (25.9, T3a): teclado_ligacao.py (o que a janela conta e o que se faz com os efeitos), teclado_aplicar.py
     # (o que se grava no mapa) e teclado_teclas.py (de evento do Qt para a tecla do Studio). Os testes são tests/unit/test_teclado_ligacao.py,
     # test_teclado_aplicar.py, test_teclado_teclas.py e test_teclado_varredura.py. teclado_ui.py (a única peça com Qt) NÃO tem defeitos aqui: este
-    # verificador roda com o dublê de widgets, que não a exercita; quem a cobre são os testes de janela com o Qt real (tests/gui/test_teclado_janela.py).
+    # verificador roda com o dublê de widgets, que não a exercita; quem a cobre são os testes de janela com o Qt real (tests/gui/test_teclado_janela.py
+    # e, no comando novo, tests/gui/test_teclado_inserir_janela.py).
+    # O comando novo (25.9, T3b) continua as famílias do arquivo: TKL54 em diante (a ligação do Insert), TKA37 em diante (a fábrica e o provisório) e
+    # TKE90 em diante (`abrir_novo` e as dicas), mais as duas famílias novas: TKN (o seletor de tipo, teclado_novo.py, com tests/unit/test_teclado_novo.py)
+    # e TKI (a regra de onde o comando novo entra, command_editor.py, com tests/unit/test_indice_de_insercao.py). Cinco defeitos da T3a mudaram de
+    # âncora com o código novo (TKL10, TKL17, TKL33, TKL51 e TKL53).
     TKL = "automationstudio/teclado_ligacao.py"
     TKA = "automationstudio/teclado_aplicar.py"
     TKT = "automationstudio/teclado_teclas.py"
+    TKN = "automationstudio/teclado_novo.py"
     # a ligação: que teclas ela consome
     add(_m("TKL01", "teclado", "Ctrl e Alt chegam ao controlador (a ligação não os devolve à janela)", "T3-8: Ctrl+Z desfaz mesmo no meio de uma edição", TKL,
            L("        if tecla.ctrl or tecla.alt:", "            return False", "        identidade"), "        identidade"))
@@ -1419,6 +1466,135 @@ def catalogo() -> list[Mutante]:
            "        self._guardado(self._descartando)", "        pass"))
     add(_m("TKL53", "teclado", "o fim da edição não mostra a dica da navegação", "T3-9: ao terminar volta a dica da navegação", TKL,
            L("        self._porta.dica(DICA_NAVEGANDO, 0.0)", "        self._mostrar_pendente()"), "        self._mostrar_pendente()"))
+    # a ligação do Insert (T3b): o seletor, o comando provisório e o que o termina (confirmar ou remover)
+    add(_m("TKL54", "teclado", "com o seletor aberto as teclas vão para o controlador, não para ele", "T3b-3: aberto, o seletor recebe as teclas no lugar do controlador", TKL,
+           L("        if self._seletor.aberto:", "            return self._entregar(self._seletor.pressionar(tecla))"), L("        if False:", "            return self._entregar(self._seletor.pressionar(tecla))")))
+    add(_m("TKL55", "teclado", "com o seletor aberto toda tecla é consumida (o Shift sozinho, que o seletor devolve, também)", "T3b-3: um modificador sozinho volta para a janela", TKL,
+           "            return self._entregar(self._seletor.pressionar(tecla))", L("            self._entregar(self._seletor.pressionar(tecla))", "            return True")))
+    add(_m("TKL56", "teclado", "o seletor aberto não conta como edição (o Esc do aplicativo não cede)", "T3b-3: o Esc do aplicativo cede enquanto o seletor está aberto", TKL,
+           "        return self._seletor.aberto or self._controlador.estado != Estado.NAVEGANDO", "        return self._controlador.estado != Estado.NAVEGANDO"))
+    add(_m("TKL57", "teclado", "o Shift+Insert (colar) também abre o seletor", "T3b-1: o Insert age sem Ctrl, Alt nem Shift", TKL,
+           "            if chave == TECLA_DO_NOVO:", "            if chave.endswith(TECLA_DO_NOVO):"))
+    add(_m("TKL58", "teclado", "o seletor abre com a tecla Delete (a que apaga comandos)", "T3b-1: o Insert abre o seletor", TKL,
+           "TECLA_DO_NOVO = \"INSERT\"", "TECLA_DO_NOVO = \"DELETE\""))
+    add(_m("TKL59", "teclado", "sem mapa aberto o Insert tenta abrir o seletor assim mesmo", "T3b-1: sem mapa aberto o Insert não é consumido", TKL,
+           L("        numero = self._porta.posicao_do_novo()", "        if numero is None:", "            return False", "        return self._entregar(self._seletor.abrir(numero))"), L("        numero = self._porta.posicao_do_novo()", "        return self._entregar(self._seletor.abrir(numero))")))
+    add(_m("TKL60", "teclado", "sem mapa aberto o Insert é consumido", "T3b-1: sem mapa aberto o Insert não é consumido", TKL,
+           L("        if numero is None:", "            return False", "        return self._entregar(self._seletor.abrir(numero))"), L("        if numero is None:", "            return True", "        return self._entregar(self._seletor.abrir(numero))")))
+    add(_m("TKL61", "teclado", "o Insert só abre o seletor com uma linha selecionada", "T3b-1: o Insert não depende de seleção", TKL,
+           L("        numero = self._porta.posicao_do_novo()", "        if numero is None:"), L("        if self._porta.quantas_linhas_selecionadas() == 0:", "            return False", "        numero = self._porta.posicao_do_novo()", "        if numero is None:")))
+    add(_m("TKL62", "teclado", "o seletor diz o número seguinte ao da linha que o comando novo teria", "T3b-3: o #N é o da coluna \"#\" que o comando novo teria", TKL,
+           "self._seletor.abrir(numero))", "self._seletor.abrir(numero + 1))"))
+    add(_m("TKL63", "teclado", "um descarte entre criar o provisório e abrir a edição é ignorado", "T3b-9: o descarte fecha o seletor e cancela a criação", TKL,
+           "        if self._criando:", "        if False:"))
+    add(_m("TKL64", "teclado", "o descarte da criação não sobe a geração (a edição abre depois de cancelada)", "T3b-9: o descarte fecha o seletor e cancela a criação", TKL,
+           L("            self._geracao += 1", "            self._acabar_o_novo(confirmar=False)"), "            self._acabar_o_novo(confirmar=False)"))
+    add(_m("TKL65", "teclado", "o descarte da criação confirma o comando em vez de removê-lo", "T3b-9: o descarte fecha o seletor e cancela a criação", TKL,
+           L("self._acabar_o_novo(confirmar=False)", "            self._porta.dica(DICA_NAVEGANDO, 0.0)"), L("self._acabar_o_novo(confirmar=True)", "            self._porta.dica(DICA_NAVEGANDO, 0.0)")))
+    add(_m("TKL66", "teclado", "o descarte da criação não devolve a dica da navegação", "T3b-9: o descarte fecha o seletor e cancela a criação", TKL,
+           L("            self._acabar_o_novo(confirmar=False)", "            self._porta.dica(DICA_NAVEGANDO, 0.0)", "            self._mostrar_pendente()", "            return False"), L("            self._acabar_o_novo(confirmar=False)", "            self._mostrar_pendente()", "            return False")))
+    add(_m("TKL67", "teclado", "o descarte da criação não diz que nada foi criado", "T3b-13: as mensagens da barra de status", TKL,
+           L("            self._acabar_o_novo(confirmar=False)", "            self._porta.dica(DICA_NAVEGANDO, 0.0)", "            self._mostrar_pendente()", "            return False"), L("            self._acabar_o_novo(confirmar=False)", "            self._porta.dica(DICA_NAVEGANDO, 0.0)", "            return False")))
+    add(_m("TKL68", "teclado", "o descarte não fecha o seletor aberto", "T3b-9: a seleção que muda, o foco que sai e a janela desativada fecham o seletor", TKL,
+           "        resposta = self._seletor.descartar()", "        resposta = self._controlador.descartar()"))
+    add(_m("TKL69", "teclado", "o descarte do seletor perde o efeito (a dica da navegação não volta)", "T3b-9: fechar o seletor devolve a dica da navegação", TKL,
+           L("        if not resposta.efeitos:", "            resposta = self._controlador.descartar()"), L("        if True:", "            resposta = self._controlador.descartar()")))
+    add(_m("TKL70", "teclado", "os efeitos do seletor não têm tratamento", "T3b-3: a ligação trata os quatro efeitos do seletor", TKL,
+           "            tratamento = _TRATAMENTO.get(type(efeito)) or _TRATAMENTO_DO_SELETOR.get(type(efeito))", "            tratamento = _TRATAMENTO.get(type(efeito))"))
+    add(_m("TKL71", "teclado", "o erro não fecha o seletor", "T3b-12: o erro dentro da criação remove o provisório e diz a verdade", TKL,
+           L("        self._tentar(\"fechar o seletor\", self._seletor.descartar)", ""), ""))
+    add(_m("TKL72", "teclado", "o erro deixa o provisório no mapa", "T3b-12: o erro dentro da criação remove o provisório e diz a verdade", TKL,
+           L("        if no_ar or confirmando:", "            havia = self._tirar_o_novo()"), L("        if False:", "            havia = self._tirar_o_novo()")))
+    add(_m("TKL73", "teclado", "o erro durante a confirmação diz \"nada foi gravado\" mesmo com o comando já ativado", "T3b-12: o erro dentro da criação remove o provisório e diz a verdade", TKL,
+           "            gravou = gravou or (confirmando and not havia)", "            gravou = gravou"))
+    add(_m("TKL74", "teclado", "o erro dentro da criação sempre diz que a mudança foi gravada", "T3b-12: o erro dentro da criação remove o provisório e diz a verdade", TKL,
+           "            gravou = gravou or (confirmando and not havia)", "            gravou = True"))
+    add(_m("TKL75", "teclado", "o erro não zera o \"há comando novo\" (a edição seguinte parece nova)", "T3b-12: o erro dentro da criação remove o provisório e diz a verdade", TKL,
+           "        self._novo = self._criando = self._confirmando = False", "        self._criando = self._confirmando = False"))
+    add(_m("TKL76", "teclado", "se a própria remoção estoura, o erro conclui que o comando foi criado", "T3b-12: o erro dentro da criação remove o provisório e diz a verdade", TKL,
+           L("falha ao remover o comando novo: {type(erro).__name__}: {erro}\")", "            return True"), L("falha ao remover o comando novo: {type(erro).__name__}: {erro}\")", "            return False")))
+    add(_m("TKL77", "teclado", "o erro ignora o que a janela diz sobre o provisório (havia ou não)", "T3b-12: o erro dentro da criação remove o provisório e diz a verdade", TKL,
+           "            return bool(self._porta.remover_novo())", "            return True"))
+    add(_m("TKL78", "teclado", "o Cancelar também confirma o comando novo", "T3b-4: o Desmarcar confirma o comando novo; o Cancelar, o descarte, a recusa e o erro o removem", TKL,
+           "            self._acabar_o_novo(confirmar=isinstance(efeito, Desmarcar))", "            self._acabar_o_novo(confirmar=True)"))
+    add(_m("TKL79", "teclado", "o Desmarcar remove o comando novo em vez de confirmá-lo", "T3b-4: o Desmarcar confirma o comando novo; o Cancelar, o descarte, a recusa e o erro o removem", TKL,
+           "            self._acabar_o_novo(confirmar=isinstance(efeito, Desmarcar))", "            self._acabar_o_novo(confirmar=False)"))
+    add(_m("TKL80", "teclado", "o fim da edição não encerra o comando novo (o provisório fica no mapa, desativado)", "T3b-4: o Desmarcar confirma o comando novo; o Cancelar, o descarte, a recusa e o erro o removem", TKL,
+           L("        if self._novo:", "            self._acabar_o_novo(confirmar=isinstance"), L("        if False:", "            self._acabar_o_novo(confirmar=isinstance")))
+    add(_m("TKL81", "teclado", "todo fechamento do seletor diz \"Cancelado: nenhum comando foi criado.\"", "T3b-9: só o Esc diz que cancelou; o descarte fecha em silêncio", TKL,
+           "        if efeito.por_esc:", "        if True:"))
+    add(_m("TKL82", "teclado", "o Esc do seletor não diz que nada foi criado", "T3b-13: o Esc diz \"Cancelado: nenhum comando foi criado.\"", TKL,
+           "        if efeito.por_esc:", "        if False:"))
+    add(_m("TKL83", "teclado", "fechar o seletor não devolve a dica da navegação", "T3b-3: ao fechar o seletor volta a dica da navegação", TKL,
+           L("        self._porta.dica(DICA_NAVEGANDO, 0.0)", "        if efeito.por_esc:"), "        if efeito.por_esc:"))
+    add(_m("TKL84", "teclado", "o B não abre a barra lateral", "T3b-10: o B abre a barra lateral, sem criar nada", TKL,
+           L("        self._porta.abrir_barra_de_novo()", ""), ""))
+    add(_m("TKL85", "teclado", "o B abre a barra lateral e só depois devolve a dica (a barra de status a limparia)", "T3b-10: a dica da navegação sai antes de a barra abrir", TKL,
+           L("        self._porta.dica(DICA_NAVEGANDO, 0.0)", "        self._porta.abrir_barra_de_novo()"), L("        self._porta.abrir_barra_de_novo()", "        self._porta.dica(DICA_NAVEGANDO, 0.0)")))
+    add(_m("TKL86", "teclado", "o B não diz que abriu a barra lateral", "T3b-13: as mensagens da barra de status", TKL,
+           "        self._pendente = MENSAGEM_DA_BARRA", "        pass"))
+    add(_m("TKL87", "teclado", "o B deixa a ligação achando que há um comando novo no ar", "T3b-10: o B abre a barra lateral, sem criar nada", TKL,
+           "        self._pendente = MENSAGEM_DA_BARRA", L("        self._pendente = MENSAGEM_DA_BARRA", "        self._novo = True")))
+    add(_m("TKL88", "teclado", "a ligação não sabe que está criando (o descarte no meio é ignorado)", "T3b-9: o descarte fecha o seletor e cancela a criação", TKL,
+           "        self._novo, self._criando, self._ficha, self._recusa = True, True, None, None", "        self._novo, self._criando, self._ficha, self._recusa = True, False, None, None"))
+    add(_m("TKL89", "teclado", "a edição abre mesmo depois de a criação ser descartada no meio", "T3b-9: o descarte fecha o seletor e cancela a criação", TKL,
+           L("        if self._geracao != geracao:", "            return  # descartado no meio da criação"), L("        if False:", "            return  # descartado no meio da criação")))
+    add(_m("TKL90", "teclado", "a ligação não guarda o conteúdo do comando novo (nunca confirma)", "T3b-4: o Desmarcar confirma o comando novo; o Cancelar, o descarte, a recusa e o erro o removem", TKL,
+           L("        self._ficha = ficha", "        resposta = self._controlador.abrir_novo"), "        resposta = self._controlador.abrir_novo"))
+    add(_m("TKL91", "teclado", "a ligação continua \"criando\" depois de a edição abrir (o descarte cancela a criação em vez de passar pelo controlador)", "T3b-9: o descarte fecha o seletor e cancela a criação", TKL,
+           "        self._criando = False   # daqui em diante", "        pass   # daqui em diante"))
+    add(_m("TKL92", "teclado", "a edição do comando novo nunca abre", "T3b-4: ao escolher o tipo a edição do comando abre", TKL,
+           L("        self._entregar(resposta)", "", "    def _gravado_do_novo"), L("        pass", "", "    def _gravado_do_novo")))
+    add(_m("TKL93", "teclado", "a recusa de uma gravação no provisório é esquecida (o comando é criado assim mesmo)", "T3b-7: gravação recusada no meio, nada é criado", TKL,
+           L("        if not resultado.ok:", "            self._recusa = resultado.mensagem or _NADA_CRIADO"), L("        if False:", "            self._recusa = resultado.mensagem or _NADA_CRIADO")))
+    add(_m("TKL94", "teclado", "a frase \"criado\" não acompanha o que o dono escolheu (diz o padrão)", "T3b-13: as mensagens da barra de status", TKL,
+           L("        elif self._ficha is not None:", "            self._ficha = replace(self._ficha, **campos)"), L("        elif False:", "            self._ficha = replace(self._ficha, **campos)")))
+    add(_m("TKL95", "teclado", "a frase da recusa de uma gravação no provisório perde a mensagem do modelo", "T3b-7: a recusa aparece na barra de status", TKL,
+           "            self._recusa = resultado.mensagem or _NADA_CRIADO", "            self._recusa = _NADA_CRIADO"))
+    add(_m("TKL96", "teclado", "o tempo e a espera num comando novo não são erro", "T3b-14: o provisório só recebe conteúdo", TKL,
+           L("        if self._novo:", "            raise RuntimeError(f\"{efeito} num comando novo"), L("        if False:", "            raise RuntimeError(f\"{efeito} num comando novo")))
+    add(_m("TKL97", "teclado", "a gravação do alvo no provisório é tratada como edição comum (mensagem de gravado)", "T3b-14: o provisório só recebe conteúdo", TKL,
+           L("        if self._novo:", "            self._gravado_do_novo(self._porta.aplicar_alvo("), L("        if False:", "            self._gravado_do_novo(self._porta.aplicar_alvo(")))
+    add(_m("TKL98", "teclado", "a gravação do texto no provisório é tratada como edição comum (mensagem de gravado)", "T3b-14: o provisório só recebe conteúdo", TKL,
+           L("        if self._novo:", "            self._gravado_do_novo(self._porta.aplicar_texto("), L("        if False:", "            self._gravado_do_novo(self._porta.aplicar_texto(")))
+    add(_m("TKL99", "teclado", "o alvo do provisório é gravado com o rótulo da edição comum", "T3b-4: o passo do histórico do comando novo é \"Adicionar comando\"", TKL,
+           "self._porta.aplicar_alvo(efeito.linha, efeito.valor, ROTULO_DO_NOVO), alvo=efeito.valor)", "self._porta.aplicar_alvo(efeito.linha, efeito.valor, rotulo), alvo=efeito.valor)"))
+    add(_m("TKL100", "teclado", "o texto do provisório é gravado com o rótulo da edição comum", "T3b-4: o passo do histórico do comando novo é \"Adicionar comando\"", TKL,
+           "ROTULO_DO_NOVO), texto=efeito.texto)", "ROTULO_TEXTO), texto=efeito.texto)"))
+    add(_m("TKL101", "teclado", "a ficha guarda o alvo escolhido como texto", "T3b-13: as mensagens da barra de status", TKL,
+           "ROTULO_DO_NOVO), alvo=efeito.valor)", "ROTULO_DO_NOVO), texto=efeito.valor)"))
+    add(_m("TKL102", "teclado", "a ficha guarda o texto escolhido como alvo", "T3b-13: as mensagens da barra de status", TKL,
+           "ROTULO_DO_NOVO), texto=efeito.texto)", "ROTULO_DO_NOVO), alvo=efeito.texto)"))
+    add(_m("TKL103", "teclado", "o fim do comando novo não zera \"há comando novo\" antes de chamar a janela", "T3b-4: o estado do comando novo é zerado antes de qualquer chamada à porta", TKL,
+           L("        self._novo = self._criando = False", "        self._ficha = self._recusa = None", "        if confirmar"), L("        self._ficha = self._recusa = None", "        if confirmar")))
+    add(_m("TKL104", "teclado", "o comando novo é confirmado mesmo com uma gravação recusada", "T3b-7: gravação recusada no meio, nada é criado", TKL,
+           "        if confirmar and recusa is None and ficha is not None:", "        if confirmar and ficha is not None:"))
+    add(_m("TKL105", "teclado", "o erro dentro da confirmação não sabe que estava confirmando", "T3b-12: o erro dentro da criação remove o provisório e diz a verdade", TKL,
+           L("            self._confirmando = True", ""), ""))
+    add(_m("TKL106", "teclado", "a ligação continua \"confirmando\" depois de a confirmação acabar", "T3b-12: o erro dentro da criação remove o provisório e diz a verdade", TKL,
+           L("            self._confirmando = False", "            if resultado.ok:"), "            if resultado.ok:"))
+    add(_m("TKL107", "teclado", "a confirmação não conta como mudança gravada (o erro depois dela diz \"nada foi gravado\")", "T3b-12: o erro dentro da criação remove o provisório e diz a verdade", TKL,
+           L("                self._gravou = True", "                resumo ="), "                resumo ="))
+    add(_m("TKL108", "teclado", "a frase \"criado\" diz o número da linha anterior", "T3b-13: \"Comando novo criado no #N\" com o N da coluna \"#\"", TKL,
+           "{ficha.indice + 1}: {resumo}", "{ficha.indice}: {resumo}"))
+    add(_m("TKL109", "teclado", "a frase \"criado\" não lembra o Ctrl+Z", "T3b-13: as mensagens da barra de status", TKL,
+           "{resumo}. Ctrl+Z desfaz.\"", "{resumo}.\""))
+    add(_m("TKL110", "teclado", "a frase da recusa da confirmação perde a mensagem do modelo", "T3b-7: a recusa aparece na barra de status", TKL,
+           L("            recusa = resultado.mensagem or _NADA_CRIADO", "        self._porta.remover_novo()"), L("            recusa = _NADA_CRIADO", "        self._porta.remover_novo()")))
+    add(_m("TKL111", "teclado", "quem não confirma não remove o provisório", "T3b-4: o Desmarcar confirma o comando novo; o Cancelar, o descarte, a recusa e o erro o removem", TKL,
+           L("        self._porta.remover_novo()", "        self._pendente = MENSAGEM_DO_CANCELAMENTO if recusa is None else recusa"), "        self._pendente = MENSAGEM_DO_CANCELAMENTO if recusa is None else recusa"))
+    add(_m("TKL112", "teclado", "a recusa de uma gravação aparece como \"Cancelado\" (a mensagem do modelo se perde)", "T3b-7: a recusa aparece na barra de status", TKL,
+           "        self._pendente = MENSAGEM_DO_CANCELAMENTO if recusa is None else recusa", "        self._pendente = MENSAGEM_DO_CANCELAMENTO"))
+    add(_m("TKL113", "teclado", "o cancelamento do comando novo não diz nada", "T3b-13: as mensagens da barra de status", TKL,
+           "        self._pendente = MENSAGEM_DO_CANCELAMENTO if recusa is None else recusa", "        self._pendente = recusa or \"\""))
+    add(_m("TKL114", "teclado", "depois de confirmar a ligação ainda remove o provisório e troca a frase por \"Nada foi criado\"", "T3b-4: o Desmarcar confirma o comando novo; o Cancelar, o descarte, a recusa e o erro o removem", TKL,
+           L("Ctrl+Z desfaz.\"", "                return", ""), L("Ctrl+Z desfaz.\"", "")))
+    add(_m("TKL115", "teclado", "o passo do histórico do comando novo tem outro nome", "T3b-4: o passo do histórico é \"Adicionar comando\", o mesmo da barra lateral", TKL,
+           "ROTULO_DO_NOVO = \"Adicionar comando\"", "ROTULO_DO_NOVO = \"Adicionar\""))
+    add(_m("TKL116", "teclado", "a frase do cancelamento muda", "T3b-13: as mensagens da barra de status", TKL,
+           "MENSAGEM_DO_CANCELAMENTO = \"Cancelado: nenhum comando foi criado.\"", "MENSAGEM_DO_CANCELAMENTO = \"Cancelado.\""))
+    add(_m("TKL117", "teclado", "a frase do B muda", "T3b-13: as mensagens da barra de status", TKL,
+           "MENSAGEM_DA_BARRA = \"Barra lateral aberta para um comando novo.\"", "MENSAGEM_DA_BARRA = \"Barra lateral aberta.\""))
     # o que se grava no mapa (teclado_aplicar.py)
     add(_m("TKA01", "teclado", "marcar aceita o índice negativo (o último comando)", "T3-6: índice fora do mapa é erro", TKA,
            "    if not 0 <= indice < len(mapa.commands):", "    if not indice < len(mapa.commands):"))
@@ -1501,6 +1677,89 @@ def catalogo() -> list[Mutante]:
     add(_m("TKA36", "teclado", "mexer na espera reativa os comandos desativados", "F49: a gravação pelo teclado não mexe no estado ativado", TKA,
            "        mapa.set_gap_before(marca.indice, numero)",
            L("        mapa.set_gap_before(marca.indice, numero)", "        for outro in mapa.commands:", "            outro.enabled = True")))
+    # o comando novo (T3b): a fábrica, o lugar dele na lista, o provisório (criar, confirmar, remover) e a frase do que foi criado
+    add(_m("TKA37", "teclado", "o comando de tecla novo nasce com a tecla B", "T3b-5: o comando novo sai igual ao da barra lateral (a tecla A)", TKA,
+           "TECLA_PADRAO = \"A\"", "TECLA_PADRAO = \"B\""))
+    add(_m("TKA38", "teclado", "o comando novo nasce com 0,2 s de tempo apertado", "T3b-5: o comando novo sai igual ao da barra lateral (0,1 s)", TKA,
+           "DURACAO_PADRAO = 0.1 ", "DURACAO_PADRAO = 0.2 "))
+    add(_m("TKA39", "teclado", "o comando de mouse novo nasce no botão direito", "T3b-5: o comando novo sai igual ao da barra lateral (o botão esquerdo)", TKA,
+           "BOTAO_PADRAO = \"left\"", "BOTAO_PADRAO = \"right\""))
+    add(_m("TKA40", "teclado", "o comando de texto novo nasce com outro texto", "T3b-5: o comando novo sai igual ao da barra lateral (o texto-padrão)", TKA,
+           "TEXTO_PADRAO = \"(novo texto)\"", "TEXTO_PADRAO = \"(texto)\""))
+    add(_m("TKA41", "teclado", "a estabilidade do aplicativo novo é fixa em vez de lida do núcleo na hora", "T3b-5: os padrões do núcleo são lidos na hora", TKA,
+           "wait_stable_ms=core.APP_STABLE_DEFAULT_MS", "wait_stable_ms=1000"))
+    add(_m("TKA42", "teclado", "a espera depois de abrir do aplicativo novo é fixa em vez de lida do núcleo na hora", "T3b-5: os padrões do núcleo são lidos na hora", TKA,
+           "wait_after_open=core.APP_AFTER_OPEN_DEFAULT", "wait_after_open=0.3"))
+    add(_m("TKA43", "teclado", "um início negativo é aceito", "T3b-14: o início de um comando novo é um instante (não negativo)", TKA,
+           "    if instante is None or instante < 0:", "    if instante is None:"))
+    add(_m("TKA44", "teclado", "a fábrica aceita um tipo fora dos quatro (mover, rolar, esperar)", "T3b-10: mover, rolar e esperar ficam na barra lateral", TKA,
+           L("    if tipo not in TIPOS_DO_NOVO:", "        raise ValueError(f\"o teclado não cria"), L("    if False:", "        raise ValueError(f\"o teclado não cria")))
+    add(_m("TKA45", "teclado", "um aplicativo sem nome de arquivo (só uma pasta) é aceito", "T3b-4: o aplicativo novo precisa de um programa com nome de arquivo", TKA,
+           L("        if not nome_do_processo(alvo):", "            raise ValueError(\"o comando de abrir"), L("        if not alvo:", "            raise ValueError(\"o comando de abrir")))
+    add(_m("TKA46", "teclado", "o início do comando novo é o do comando anterior, não o fim dele", "T3b-5: o início é o fim do comando anterior (como na barra lateral)", TKA,
+           "        inicio = mapa.commands[indice - 1].effective_end if indice > 0 else 0.0", "        inicio = mapa.commands[indice - 1].effective_start if indice > 0 else 0.0"))
+    add(_m("TKA47", "teclado", "o início do comando novo é o fim do mapa, não o do comando anterior", "T3b-5: dentro da lista o início é o fim do comando anterior", TKA,
+           "        inicio = mapa.commands[indice - 1].effective_end if indice > 0 else 0.0", "        inicio = mapa.latest_end() if indice > 0 else 0.0"))
+    add(_m("TKA48", "teclado", "o provisório nasce ativado", "T3b-4: o provisório é desativado até a confirmação", TKA,
+           L("    comando.enabled = False", "    mapa.insert_command"), L("    comando.enabled = True", "    mapa.insert_command")))
+    add(_m("TKA49", "teclado", "a posição -1 vale como posição (o negativo do Python)", "T3b-14: a posição vai de 0 a o tamanho da lista", TKA,
+           L("    if not 0 <= indice <= total:", "        raise IndexError(f\"posição"), L("    if not -1 <= indice <= total:", "        raise IndexError(f\"posição")))
+    add(_m("TKA50", "teclado", "não dá para criar no fim da lista", "T3b-14: a posição do fim é o tamanho da lista", TKA,
+           L("    if not 0 <= indice <= total:", "        raise IndexError(f\"posição"), L("    if not 0 <= indice < total:", "        raise IndexError(f\"posição")))
+    add(_m("TKA51", "teclado", "confirmar aceita um comando que já está ativado", "T3b-14: a confirmação recusa o que já está ativado", TKA,
+           L("    comando = mapa.commands[marca.indice]", "    if comando.enabled:", "        return _recusar(MENSAGEM_MUDOU)", "    erros"), L("    comando = mapa.commands[marca.indice]", "    erros")))
+    add(_m("TKA52", "teclado", "a confirmação não valida o comando", "T3b-4: a confirmação recusa o que o modelo não valida", TKA,
+           L("    erros = comando.validate()", "    if erros:"), L("    erros = []", "    if erros:")))
+    add(_m("TKA53", "teclado", "a confirmação diz que deu certo mas não ativa o comando", "T3b-4: confirmar ativa o comando", TKA,
+           L("    comando.enabled = True", "    return _OK"), "    return _OK"))
+    add(_m("TKA54", "teclado", "a confirmação não confere a marca (índice, id e tipo)", "T3b-4: a confirmação confere o comando marcado", TKA,
+           L("    recusa = _conferir(mapa, marca)", "    if recusa is not None:", "        return recusa", "    comando = mapa.commands[marca.indice]", "    if comando.enabled:"), L("    comando = mapa.commands[marca.indice]", "    if comando.enabled:")))
+    add(_m("TKA55", "teclado", "remover apaga também um comando que já foi ativado", "T3b-14: remover só tira o que ainda está desativado", TKA,
+           "comando.type == marca.tipo and not comando.enabled:", "comando.type == marca.tipo:"))
+    add(_m("TKA56", "teclado", "remover procura pelo índice da marca em vez de pelo id", "T3b-14: remover acha o comando pelo id depois de a lista mudar", TKA,
+           "if comando.id == marca.id and comando.type == marca.tipo and not comando.enabled:", "if posicao == marca.indice and comando.type == marca.tipo and not comando.enabled:"))
+    add(_m("TKA57", "teclado", "remover compacta o tempo dos comandos seguintes", "T3b-4: remover deixa o mapa idêntico ao de antes (sem compactar o tempo)", TKA,
+           L("            del mapa.commands[posicao]", "            return True"), L("            mapa.remove_commands([comando.id])", "            return True")))
+    add(_m("TKA58", "teclado", "o resumo do mouse diz o nome interno do botão", "T3b-13: a frase diz o botão como o dono o conhece", TKA,
+           "f\"clique do botão {rotulo_do_botao(alvo)}\"", "f\"clique do botão {alvo}\""))
+    add(_m("TKA59", "teclado", "o resumo de um texto de exatamente 30 caracteres é cortado", "T3b-13: o texto passa de 30 caracteres com \"…\"", TKA,
+           "return linha if len(linha) <= _RESUMO_MAX else", "return linha if len(linha) < _RESUMO_MAX else"))
+    add(_m("TKA60", "teclado", "o resumo corta o texto em 20 caracteres", "T3b-13: o texto passa de 30 caracteres com \"…\"", TKA,
+           "_RESUMO_MAX = 30", "_RESUMO_MAX = 20"))
+    add(_m("TKA61", "teclado", "a recusa da confirmação mostra o id interno do comando", "T3b-7: a frase da recusa é legível", TKA,
+           "motivo = _ID_DO_COMANDO.sub(\"\", str(erros[0])).strip().rstrip(\".\")", "motivo = str(erros[0])"))
+    add(_m("TKA62", "teclado", "o resumo do aplicativo diz o caminho inteiro", "T3b-13: a frase diz o nome do programa", TKA,
+           "        return f\"abrir {nome_do_processo(alvo) or normalized_app_target(alvo)}\"", "        return f\"abrir {normalized_app_target(alvo)}\""))
+    add(_m("TKA63", "teclado", "o índice igual ao tamanho da lista começa no fim do mapa em vez de no fim do anterior", "T3b-2: dentro da lista, de 0 ao tamanho, o início é o do anterior", TKA,
+           L("    if 0 <= bruto <= total:", "        return bruto, None"), L("    if 0 <= bruto < total:", "        return bruto, None")))
+    add(_m("TKA64", "teclado", "o -1 (sem posição escolhida) é tratado como posição", "T3b-2: o -1 entra no fim da lista", TKA,
+           L("    if 0 <= bruto <= total:", "        return bruto, None"), L("    if -1 <= bruto <= total:", "        return bruto, None")))
+    add(_m("TKA65", "teclado", "sem posição escolhida o início é o do último da lista, não o fim do mapa", "T3b-2: sem posição escolhida o início é o fim do MAPA", TKA,
+           "    return total, (mapa.latest_end() if total else None)", "    return total, None"))
+    add(_m("TKA66", "teclado", "o índice além da lista não vai para o fim", "T3b-2: o que passa do tamanho da lista entra no fim", TKA,
+           "    return total, (mapa.latest_end() if total else None)", "    return bruto, (mapa.latest_end() if total else None)"))
+    add(_m("TKA67", "teclado", "o início 0 passado pelo chamador vale como \"sem início\"", "T3b-2: o 0 é um início válido", TKA,
+           L("    if inicio is None:", "        inicio = mapa.commands[indice - 1]"), L("    if not inicio:", "        inicio = mapa.commands[indice - 1]")))
+    add(_m("TKA68", "teclado", "o início passado pelo chamador é ignorado", "T3b-2: o início do chamador vale no lugar da regra do anterior", TKA,
+           L("    if inicio is None:", "        inicio = mapa.commands[indice - 1]"), L("    if True:", "        inicio = mapa.commands[indice - 1]")))
+    add(_m("TKA69", "teclado", "a marca devolvida é a do comando anterior ao provisório", "T3b-4: a marca é o que o mapa diz do comando que entrou", TKA,
+           "    return marcar(mapa, indice)                           # a marca", "    return marcar(mapa, max(0, indice - 1))               # a marca"))
+    add(_m("TKA70", "teclado", "o provisório entra sempre no fim da lista", "T3b-2: o provisório entra na posição pedida", TKA,
+           L("    mapa.insert_command(comando, indice)", ""), L("    mapa.commands.append(comando)", "")))
+    add(_m("TKA71", "teclado", "o provisório de aplicativo esquece o programa", "T3b-4: o aplicativo novo é o programa escolhido", TKA,
+           "    comando = novo_comando(tipo, inicio, programa)       # recusa", "    comando = novo_comando(tipo, inicio, \"\")       # recusa"))
+    add(_m("TKA72", "teclado", "o programa do aplicativo novo não é normalizado (as aspas ficam)", "T3b-5: o programa é normalizado como na barra lateral", TKA,
+           "        alvo = normalized_app_target(programa).strip()", "        alvo = programa"))
+    add(_m("TKA73", "teclado", "a duração do texto novo não é calculada", "T3b-5: a duração do texto é a calculada, como na barra lateral", TKA,
+           "        comando.duration = calculate_text_duration(TEXTO_PADRAO)", "        comando.duration = DURACAO_PADRAO"))
+    add(_m("TKA74", "teclado", "o início pedido é ignorado e o comando começa em 0", "T3b-5: o comando novo começa no instante pedido", TKA,
+           "    comando = Command(type=tipo, action=ActionType.PRESS_AND_RELEASE, start=instante,", "    comando = Command(type=tipo, action=ActionType.PRESS_AND_RELEASE, start=0.0,"))
+    add(_m("TKA75", "teclado", "o resumo da tecla não diz que é uma tecla", "T3b-13: \"tecla Q\"", TKA,
+           "        return f\"tecla {alvo}\"", "        return f\"{alvo}\""))
+    add(_m("TKA76", "teclado", "o resumo do texto não é encurtado nem em uma linha só", "T3b-13: o texto vira uma linha só e passa de 30 caracteres com \"…\"", TKA,
+           "        return f\"texto «{_curto(texto)}»\"", "        return f\"texto «{texto}»\""))
+    add(_m("TKA77", "teclado", "o resumo de um comando do mapa esquece o texto", "T3b-13: o resumo do comando é o do conteúdo dele", TKA,
+           "    return resumo_do_conteudo(comando.type, comando.target, comando.text)", "    return resumo_do_conteudo(comando.type, comando.target)"))
     # de evento do Qt para a tecla do Studio (teclado_teclas.py)
     add(_m("TKT01", "teclado", "fora da captura o teclado numérico também tem nomes próprios", "T3-10: o teclado numérico só vale na captura", TKT,
            "        if captura:", "        if True:"))
@@ -1540,6 +1799,129 @@ def catalogo() -> list[Mutante]:
            '("Key_AltGr", "ALTGR"), ', ""))
     add(_m("TKT19", "teclado", "fora da captura o Enter do numérico deixa de ser Enter", "T3-10: fora da captura o Enter do numérico é Enter", TKT,
            ' ("Key_Enter", "ENTER"),', ""))
+    # o seletor de tipo do Insert (T3b): teclado_novo.py, e a regra de onde o comando novo entra (command_editor.py)
+    add(_m("TKN01", "teclado", "a letra do comando de tecla passa a ser M (a mesma do mouse)", "T3b-3: as letras são as iniciais (T tecla, M mouse, E texto, A aplicativo)", TKN,
+           "TipoDoNovo(\"T\", InputType.KEY, \"tecla\")", "TipoDoNovo(\"M\", InputType.KEY, \"tecla\")"))
+    add(_m("TKN02", "teclado", "a letra E cria um comando de tecla em vez de um de texto", "T3b-3: cada letra cria o tipo que a frase diz", TKN,
+           "TipoDoNovo(\"E\", InputType.TEXT, \"escrever texto\")", "TipoDoNovo(\"E\", InputType.KEY, \"escrever texto\")"))
+    add(_m("TKN03", "teclado", "a letra A cria um comando de texto em vez de um de abrir aplicativo", "T3b-3: cada letra cria o tipo que a frase diz", TKN,
+           "TipoDoNovo(\"A\", InputType.APP_OPEN, \"aplicativo\")", "TipoDoNovo(\"A\", InputType.TEXT, \"aplicativo\")"))
+    add(_m("TKN04", "teclado", "o mouse perde o \"(clique)\" na frase", "T3b-3: a frase do seletor é exatamente a da ficha", TKN,
+           "TipoDoNovo(\"M\", InputType.MOUSE_BUTTON, \"mouse (clique)\")", "TipoDoNovo(\"M\", InputType.MOUSE_BUTTON, \"mouse\")"))
+    add(_m("TKN05", "teclado", "a letra da barra lateral passa a ser C", "T3b-3 e T3b-10: o B abre a barra lateral", TKN,
+           "LETRA_DA_BARRA_LATERAL = \"B\"", "LETRA_DA_BARRA_LATERAL = \"C\""))
+    add(_m("TKN06", "teclado", "a frase não diz o que só a barra lateral faz (mover, rolar, esperar)", "T3b-3: a frase do seletor é exatamente a da ficha", TKN,
+           "ROTULO_DA_BARRA_LATERAL = \"barra lateral (mover, rolar, esperar)\"", "ROTULO_DA_BARRA_LATERAL = \"barra lateral\""))
+    add(_m("TKN07", "teclado", "o aviso de tecla errada muda de texto", "T3b-3: o aviso é \"Essa tecla não escolhe um tipo.\"", TKN,
+           "ERRO_DA_TECLA = \"Essa tecla não escolhe um tipo.\"", "ERRO_DA_TECLA = \"Tecla inválida.\""))
+    add(_m("TKN08", "teclado", "a frase aceita o número 0", "T3b-3: o número da linha começa em 1", TKN,
+           L("    if numero < 1:", "        raise ValueError(f\"o número da linha começa"), L("    if numero < 0:", "        raise ValueError(f\"o número da linha começa")))
+    add(_m("TKN09", "teclado", "a frase não confere o número da linha (aceita 0 e negativo)", "T3b-3: o número da linha começa em 1", TKN,
+           L("    if numero < 1:", "        raise ValueError(f\"o número da linha começa"), L("    if False:", "        raise ValueError(f\"o número da linha começa")))
+    add(_m("TKN10", "teclado", "as opções da frase se separam por um espaço só em vez de dois", "T3b-3: a frase do seletor é exatamente a da ficha", TKN,
+           "f\"Comando novo (será o #{numero}):  \" + \"  ·  \".join(opcoes)", "f\"Comando novo (será o #{numero}):  \" + \" · \".join(opcoes)"))
+    add(_m("TKN11", "teclado", "a frase tem um espaço só depois dos dois-pontos", "T3b-3: a frase do seletor é exatamente a da ficha", TKN,
+           "f\"Comando novo (será o #{numero}):  \" + \"  ·  \".join(opcoes)", "f\"Comando novo (será o #{numero}): \" + \"  ·  \".join(opcoes)"))
+    add(_m("TKN12", "teclado", "a frase diz o número seguinte ao da linha", "T3b-3: o #N é o da coluna \"#\" que o comando novo teria", TKN,
+           "f\"Comando novo (será o #{numero}):  \" + \"  ·  \".join(opcoes)", "f\"Comando novo (será o #{numero + 1}):  \" + \"  ·  \".join(opcoes)"))
+    add(_m("TKN13", "teclado", "a frase não lembra o Esc", "T3b-3: a frase termina com \"Esc cancela\"", TKN,
+           "[f\"{LETRA_DA_BARRA_LATERAL} {ROTULO_DA_BARRA_LATERAL}\", \"Esc cancela\"]", "[f\"{LETRA_DA_BARRA_LATERAL} {ROTULO_DA_BARRA_LATERAL}\"]"))
+    add(_m("TKN14", "teclado", "a frase só lista três dos quatro tipos", "T3b-3: a frase do seletor é exatamente a da ficha", TKN,
+           "[f\"{t.letra} {t.rotulo}\" for t in TIPOS] + [", "[f\"{t.letra} {t.rotulo}\" for t in TIPOS[:3]] + ["))
+    add(_m("TKN15", "teclado", "o Shift sozinho deixa de passar (vira tecla errada)", "T3b-3: Shift sozinho é o primeiro toque de uma letra maiúscula", TKN,
+           "frozenset({\"SHIFT\", \"CTRL\", \"ALT\", \"ALTGR\", \"CAPSLOCK\"})", "frozenset({\"CTRL\", \"ALT\", \"ALTGR\", \"CAPSLOCK\"})"))
+    add(_m("TKN16", "teclado", "o AltGr sozinho deixa de passar (vira tecla errada)", "T3b-3: um modificador sozinho passa sem aviso", TKN,
+           "frozenset({\"SHIFT\", \"CTRL\", \"ALT\", \"ALTGR\", \"CAPSLOCK\"})", "frozenset({\"SHIFT\", \"CTRL\", \"ALT\", \"CAPSLOCK\"})"))
+    add(_m("TKN17", "teclado", "o Caps Lock sozinho deixa de passar (vira tecla errada)", "T3b-3: um modificador sozinho passa sem aviso", TKN,
+           "frozenset({\"SHIFT\", \"CTRL\", \"ALT\", \"ALTGR\", \"CAPSLOCK\"})", "frozenset({\"SHIFT\", \"CTRL\", \"ALT\", \"ALTGR\"})"))
+    add(_m("TKN18", "teclado", "o Ctrl sozinho deixa de passar (vira tecla errada)", "T3b-3: um modificador sozinho passa sem aviso", TKN,
+           "frozenset({\"SHIFT\", \"CTRL\", \"ALT\", \"ALTGR\", \"CAPSLOCK\"})", "frozenset({\"SHIFT\", \"ALT\", \"ALTGR\", \"CAPSLOCK\"})"))
+    add(_m("TKN19", "teclado", "o seletor nasce aberto", "T3b-1: o seletor só abre com o Insert", TKN,
+           "        self._numero: int | None = None  # o número", "        self._numero: int | None = 0  # o número"))
+    add(_m("TKN20", "teclado", "abrir um seletor que já está aberto não é erro", "T3b-3: abrir o que já está aberto é erro, e o seletor fica como estava", TKN,
+           L("        if self.aberto:", "            raise ValueError(\"o seletor de tipo já está aberto\")"), L("        if False:", "            raise ValueError(\"o seletor de tipo já está aberto\")")))
+    add(_m("TKN21", "teclado", "o seletor guarda um número diferente do que mostrou", "T3b-3: o número do seletor é o da frase", TKN,
+           L("        self._numero = numero", "        return Resposta(True, (Dica(frase),))"), L("        self._numero = numero + 1", "        return Resposta(True, (Dica(frase),))")))
+    add(_m("TKN22", "teclado", "abrir não consome o Insert (a tecla seguiria para a tabela)", "T3b-1: o Insert que abre o seletor é consumido", TKN,
+           L("        self._numero = numero", "        return Resposta(True, (Dica(frase),))"), L("        self._numero = numero", "        return Resposta(False, (Dica(frase),))")))
+    add(_m("TKN23", "teclado", "um número inválido deixa o seletor preso aberto (ele guarda o número antes de conferir)", "T3b-3: um número inválido deixa o seletor como estava", TKN,
+           L("        frase = frase_do_seletor(numero)", "        self._numero = numero"), L("        self._numero = numero", "        frase = frase_do_seletor(numero)")))
+    add(_m("TKN24", "teclado", "o Alt chega ao seletor (é tratado como tecla errada)", "T3b-3: Ctrl e Alt voltam inteiros para a janela", TKN,
+           "        if self._numero is None or tecla.ctrl or tecla.alt:", "        if self._numero is None or tecla.ctrl:"))
+    add(_m("TKN25", "teclado", "o Ctrl chega ao seletor (é tratado como tecla errada)", "T3b-3: Ctrl e Alt voltam inteiros para a janela (o Ctrl+Z desfaz mesmo com o seletor aberto)", TKN,
+           "        if self._numero is None or tecla.ctrl or tecla.alt:", "        if self._numero is None or tecla.alt:"))
+    add(_m("TKN26", "teclado", "fechado, o seletor responde às teclas", "T3b-3: fechado, o seletor não responde a nada", TKN,
+           "        if self._numero is None or tecla.ctrl or tecla.alt:", "        if tecla.ctrl or tecla.alt:"))
+    add(_m("TKN27", "teclado", "o nome da tecla não é posto em maiúsculas (a letra minúscula não escolhe nada)", "T3b-3: maiúsculas ou minúsculas", TKN,
+           L("        nome = tecla.nome.upper()", "        if nome in _SO_MODIFICADORES:"), L("        nome = tecla.nome", "        if nome in _SO_MODIFICADORES:")))
+    add(_m("TKN28", "teclado", "um modificador sozinho é tratado como tecla errada", "T3b-3: um modificador sozinho passa sem aviso", TKN,
+           L("        if nome in _SO_MODIFICADORES:", "            return _NADA"), L("        if False:", "            return _NADA")))
+    add(_m("TKN29", "teclado", "um modificador sozinho é consumido", "T3b-3: um modificador sozinho volta para a janela (o Shift+letra precisa dele)", TKN,
+           L("        if nome in _SO_MODIFICADORES:", "            return _NADA"), L("        if nome in _SO_MODIFICADORES:", "            return Resposta(True, ())")))
+    add(_m("TKN30", "teclado", "o Shift+Esc também cancela", "T3b-3: só o Esc sozinho cancela", TKN,
+           "        if nome == \"ESC\" and not tecla.shift:", "        if nome == \"ESC\":"))
+    add(_m("TKN31", "teclado", "só o Shift+Esc cancela", "T3b-3: só o Esc sozinho cancela", TKN,
+           "        if nome == \"ESC\" and not tecla.shift:", "        if nome == \"ESC\" and tecla.shift:"))
+    add(_m("TKN32", "teclado", "o Esc fecha como se fosse um descarte (sem a frase de cancelado)", "T3b-13: cancelar diz \"Cancelado: nenhum comando foi criado.\"", TKN,
+           "            return Resposta(True, (FecharSeletor(por_esc=True),))", "            return Resposta(True, (FecharSeletor(por_esc=False),))"))
+    add(_m("TKN33", "teclado", "o Esc não é consumido (chega ao Esc do aplicativo)", "T3b-9: o Esc do seletor é consumido", TKN,
+           "            return Resposta(True, (FecharSeletor(por_esc=True),))", "            return Resposta(False, (FecharSeletor(por_esc=True),))"))
+    add(_m("TKN34", "teclado", "o Esc diz que fechou mas o seletor continua aberto", "T3b-3: o Esc fecha o seletor", TKN,
+           L("            self._numero = None", "            return Resposta(True, (FecharSeletor(por_esc=True),))"), "            return Resposta(True, (FecharSeletor(por_esc=True),))"))
+    add(_m("TKN35", "teclado", "a letra de um tipo pede o comando mas o seletor continua aberto", "T3b-3: a letra de um tipo fecha o seletor", TKN,
+           L("            self._numero = None", "            return Resposta(True, (PedirNovo(_POR_LETRA[nome]),))"), "            return Resposta(True, (PedirNovo(_POR_LETRA[nome]),))"))
+    add(_m("TKN36", "teclado", "a letra de qualquer tipo pede um comando de tecla", "T3b-3: cada letra pede o tipo dela", TKN,
+           "            return Resposta(True, (PedirNovo(_POR_LETRA[nome]),))", "            return Resposta(True, (PedirNovo(InputType.KEY),))"))
+    add(_m("TKN37", "teclado", "a letra de um tipo não é consumida (viraria busca por letra na tabela)", "T3b-3: a letra do tipo é consumida", TKN,
+           "            return Resposta(True, (PedirNovo(_POR_LETRA[nome]),))", "            return Resposta(False, (PedirNovo(_POR_LETRA[nome]),))"))
+    add(_m("TKN38", "teclado", "a letra com Shift não escolhe o tipo", "T3b-3: maiúsculas ou minúsculas (e com Shift)", TKN,
+           "        if nome in _POR_LETRA:", "        if nome in _POR_LETRA and not tecla.shift:"))
+    add(_m("TKN39", "teclado", "o B pede a barra lateral mas o seletor continua aberto", "T3b-10: o B fecha o seletor e abre a barra lateral", TKN,
+           L("            self._numero = None", "            return Resposta(True, (PedirBarraLateral(),))"), "            return Resposta(True, (PedirBarraLateral(),))"))
+    add(_m("TKN40", "teclado", "o B não é consumido", "T3b-10: o B é consumido", TKN,
+           "            return Resposta(True, (PedirBarraLateral(),))", "            return Resposta(False, (PedirBarraLateral(),))"))
+    add(_m("TKN41", "teclado", "o B com Shift não abre a barra lateral", "T3b-3: maiúsculas ou minúsculas (e com Shift)", TKN,
+           "        if nome == LETRA_DA_BARRA_LATERAL:", "        if nome == LETRA_DA_BARRA_LATERAL and not tecla.shift:"))
+    add(_m("TKN42", "teclado", "a tecla errada não avisa (só repete a frase)", "T3b-3: a tecla errada traz \"Essa tecla não escolhe um tipo.\" na frente", TKN,
+           "        return Resposta(True, (Dica(f\"{ERRO_DA_TECLA}  {frase_do_seletor(self._numero)}\"),))", "        return Resposta(True, (Dica(f\"{frase_do_seletor(self._numero)}\"),))"))
+    add(_m("TKN43", "teclado", "a tecla errada só avisa (não repete a frase do seletor)", "T3b-3: a tecla errada repete a frase do seletor", TKN,
+           "        return Resposta(True, (Dica(f\"{ERRO_DA_TECLA}  {frase_do_seletor(self._numero)}\"),))", "        return Resposta(True, (Dica(f\"{ERRO_DA_TECLA}\"),))"))
+    add(_m("TKN44", "teclado", "o aviso e a frase se separam por um espaço só", "T3b-3: o aviso vai separado da frase por dois espaços", TKN,
+           "        return Resposta(True, (Dica(f\"{ERRO_DA_TECLA}  {frase_do_seletor(self._numero)}\"),))", "        return Resposta(True, (Dica(f\"{ERRO_DA_TECLA} {frase_do_seletor(self._numero)}\"),))"))
+    add(_m("TKN45", "teclado", "a tecla errada avisa mas não é consumida (seguiria para a tabela)", "T3b-3: as demais teclas são consumidas (a linha atual não muda)", TKN,
+           "        return Resposta(True, (Dica(f\"{ERRO_DA_TECLA}  {frase_do_seletor(self._numero)}\"),))", "        return Resposta(False, (Dica(f\"{ERRO_DA_TECLA}  {frase_do_seletor(self._numero)}\"),))"))
+    add(_m("TKN46", "teclado", "a tecla errada fecha o seletor", "T3b-3: a tecla errada deixa o seletor aberto", TKN,
+           "        return Resposta(True, (Dica(f\"{ERRO_DA_TECLA}  {frase_do_seletor(self._numero)}\"),))", L("        numero, self._numero = self._numero, None", "        return Resposta(True, (Dica(f\"{ERRO_DA_TECLA}  {frase_do_seletor(numero)}\"),))")))
+    add(_m("TKN47", "teclado", "a tecla errada não é consumida e não avisa (segue para a tabela)", "T3b-3: as demais teclas são consumidas com o aviso", TKN,
+           "        return Resposta(True, (Dica(f\"{ERRO_DA_TECLA}  {frase_do_seletor(self._numero)}\"),))", "        return _NADA"))
+    add(_m("TKN48", "teclado", "descartar um seletor fechado devolve um efeito de fechar", "T3b-9: descartar o que está fechado não faz nada", TKN,
+           L("        if self._numero is None:", "            return _NADA", "        self._numero = None", "        return Resposta(False,"), L("        if False:", "            return _NADA", "        self._numero = None", "        return Resposta(False,")))
+    add(_m("TKN49", "teclado", "o descarte diz que foi o Esc (e a frase de cancelado aparece)", "T3b-9: o descarte fecha em silêncio", TKN,
+           "        return Resposta(False, (FecharSeletor(por_esc=False),))", "        return Resposta(False, (FecharSeletor(por_esc=True),))"))
+    add(_m("TKN50", "teclado", "o descarte consome a tecla que o causou", "T3b-9: o descarte não consome nada", TKN,
+           "        return Resposta(False, (FecharSeletor(por_esc=False),))", "        return Resposta(True, (FecharSeletor(por_esc=False),))"))
+    add(_m("TKN51", "teclado", "o descarte diz que fechou mas o seletor continua aberto", "T3b-9: o descarte fecha o seletor", TKN,
+           L("        self._numero = None", "        return Resposta(False, (FecharSeletor(por_esc=False),))"), "        return Resposta(False, (FecharSeletor(por_esc=False),))"))
+    add(_m("TKN52", "teclado", "a ficha do comando de texto novo mantém o texto-padrão (o editor não abre vazio)", "T3b-4: o editor do texto abre vazio e o Enter vazio é recusado", TKN,
+           "    return replace(ficha, texto=\"\") if ficha.tipo == InputType.TEXT else ficha", "    return ficha"))
+    add(_m("TKN53", "teclado", "a ficha esvazia o texto do tipo errado", "T3b-4: só o comando de texto abre vazio", TKN,
+           "    return replace(ficha, texto=\"\") if ficha.tipo == InputType.TEXT else ficha", "    return replace(ficha, texto=\"\") if ficha.tipo == InputType.KEY else ficha"))
+    add(_m("TKN54", "teclado", "a ficha é a da linha anterior ao comando novo", "T3b-4: a ficha é a do comando provisório", TKN,
+           L("    ficha = linha_info_de(mapa, indice)", ""), L("    ficha = linha_info_de(mapa, max(0, indice - 1))", "")))
+    add(_m("TKN55", "teclado", "o número do seletor é sempre 1", "T3b-3: o número é o da linha que o comando novo teria", TKN,
+           L("        \"\"\"O número da linha que o comando novo teria (o da frase), ou None se o seletor está fechado.\"\"\"", "        return self._numero"), L("        \"\"\"O número da linha que o comando novo teria (o da frase), ou None se o seletor está fechado.\"\"\"", "        return 1")))
+    add(_m("TKI01", "teclado", "o comando novo entra depois da MENOR linha selecionada", "T3b-2: a regra é a do botão ＋: depois da maior linha selecionada", EDI,
+           "    base = max(linhas) if linhas else ancora", "    base = min(linhas) if linhas else ancora"))
+    add(_m("TKI02", "teclado", "sem seleção a âncora (a última seleção válida) é esquecida", "T3b-2: a regra é a do botão ＋: sem seleção, depois da âncora", EDI,
+           "    base = max(linhas) if linhas else ancora", "    base = max(linhas) if linhas else None"))
+    add(_m("TKI03", "teclado", "a linha atual 0 não vale (o comando novo cai no fim)", "T3b-2: a regra é a do botão ＋: sem âncora, depois da linha atual (a primeira também)", EDI,
+           "    if base is None and linha_atual >= 0:", "    if base is None and linha_atual > 0:"))
+    add(_m("TKI04", "teclado", "sem nada a conta usa o -1 da linha atual (o comando novo entra no começo)", "T3b-2: a regra é a do botão ＋: sem nada, o -1 (\"no fim\")", EDI,
+           "    if base is None and linha_atual >= 0:", "    if base is None:"))
+    add(_m("TKI05", "teclado", "o comando novo entra ANTES da linha selecionada", "T3b-2: a regra é a do botão ＋: depois da linha, não antes", EDI,
+           "    return (int(base) + 1) if base is not None else -1", "    return int(base) if base is not None else -1"))
+    add(_m("TKI06", "teclado", "sem nada o comando novo entra no começo da lista", "T3b-2: a regra é a do botão ＋: sem nada, o -1 (\"no fim\")", EDI,
+           "    return (int(base) + 1) if base is not None else -1", "    return (int(base) + 1) if base is not None else 0"))
 
     # ---- as regras ligadas à ativação (ativacao.py, ativacao_ui.py) e à janela (main_window.py, protegida pelo teste estático)
     add(_m("ATV63", "ativacao", "a tecla que o mapa JÁ TEM passa a ser recusada se for reservada (mapas antigos deixariam de salvar)",
