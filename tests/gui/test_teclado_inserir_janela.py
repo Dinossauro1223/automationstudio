@@ -174,16 +174,37 @@ def test_criar_novo_poe_o_provisorio_desativado_no_lugar_do_botao_sem_salvar_nem
     _nada_foi_avisado_nem_salvo(janela, tmp_path, nome, arquivo_antes, rotulo, emissoes)
 
 
-def test_criar_novo_com_nada_selecionado_entra_no_fim_e_comeca_no_fim_do_mapa(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path):
-    janela = _abrir(abrir_janela, legacy_maps, tmp_path, "Click")
-    mapa, tabela = janela._current_map, janela.command_table
-    total, fim_do_mapa = len(mapa.commands), mapa.latest_end()
+def _sem_posicao_escolhida(tabela) -> None:
+    """Deixa a tabela sem seleção, sem linha atual e sem âncora: o `indice_de_insercao()` dá -1."""
     tabela.table.clearSelection()
     tabela.table.setCurrentItem(None)
     tabela._selection_anchor_row = None
+
+
+def test_criar_novo_com_nada_selecionado_entra_no_fim_e_comeca_onde_o_ultimo_termina(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path):
+    janela = _abrir(abrir_janela, legacy_maps, tmp_path, "Click")
+    mapa, tabela = janela._current_map, janela.command_table
+    total, fim_do_ultimo = len(mapa.commands), mapa.commands[-1].effective_end
+    _sem_posicao_escolhida(tabela)
     ficha = janela.teclado.criar_novo(InputType.KEY)
     assert ficha.indice == total, f"sem posição escolhida o comando novo entra no fim da lista (#{total + 1}): {ficha}"
-    assert mapa.commands[total].start == pytest.approx(fim_do_mapa), "e começa onde o MAPA termina, como a barra lateral faz"
+    assert mapa.commands[total].start == pytest.approx(fim_do_ultimo), "e começa onde o ÚLTIMO da lista termina, como o `save` da barra lateral faz"
+
+
+def test_criar_novo_com_nada_selecionado_comeca_onde_o_ultimo_termina_mesmo_desativado(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path):
+    """O caso que separa a regra certa (o fim do ÚLTIMO da lista, o `save` da barra lateral) da errada que a ficha trazia (o fim do MAPA,
+    `latest_end()`, que não conta os desativados): com o último comando desativado os dois instantes diferem (0,864 e 0,755 no 'Click genshin')."""
+    janela = _abrir(abrir_janela, legacy_maps, tmp_path, "Click")
+    mapa, tabela = janela._current_map, janela.command_table
+    ultimo = mapa.commands[-1]
+    mapa.set_commands_enabled({ultimo.id}, False)
+    total, fim_do_ultimo, fim_do_mapa = len(mapa.commands), ultimo.effective_end, mapa.latest_end()
+    assert fim_do_mapa < fim_do_ultimo - 0.01, "o mapa de teste: sem o último, o fim do mapa vem antes do fim dele"
+    tabela.refresh()
+    _sem_posicao_escolhida(tabela)
+    ficha = janela.teclado.criar_novo(InputType.KEY)
+    assert ficha.indice == total
+    assert mapa.commands[total].start == pytest.approx(fim_do_ultimo), "o comando novo começa depois do último da lista, desativado ou não"
 
 
 def test_criar_novo_duas_vezes_e_erro_e_o_primeiro_continua_la(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path):

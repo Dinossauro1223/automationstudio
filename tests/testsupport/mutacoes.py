@@ -1730,14 +1730,14 @@ def catalogo() -> list[Mutante]:
            "motivo = _ID_DO_COMANDO.sub(\"\", str(erros[0])).strip().rstrip(\".\")", "motivo = str(erros[0])"))
     add(_m("TKA62", "teclado", "o resumo do aplicativo diz o caminho inteiro", "T3b-13: a frase diz o nome do programa", TKA,
            "        return f\"abrir {nome_do_processo(alvo) or normalized_app_target(alvo)}\"", "        return f\"abrir {normalized_app_target(alvo)}\""))
-    add(_m("TKA63", "teclado", "o índice igual ao tamanho da lista começa no fim do mapa em vez de no fim do anterior", "T3b-2: dentro da lista, de 0 ao tamanho, o início é o do anterior", TKA,
-           L("    if 0 <= bruto <= total:", "        return bruto, None"), L("    if 0 <= bruto < total:", "        return bruto, None")))
+    add(_m("TKA63", "teclado", "o lugar pedido dentro da lista é ignorado e o comando vai sempre para o fim", "T3b-2: dentro da lista o comando entra onde o botão ＋ mandou", TKA,
+           L("    if 0 <= bruto <= total:", "        return bruto, None"), L("    if 0 <= bruto <= total:", "        return total, None")))
     add(_m("TKA64", "teclado", "o -1 (sem posição escolhida) é tratado como posição", "T3b-2: o -1 entra no fim da lista", TKA,
            L("    if 0 <= bruto <= total:", "        return bruto, None"), L("    if -1 <= bruto <= total:", "        return bruto, None")))
-    add(_m("TKA65", "teclado", "sem posição escolhida o início é o do último da lista, não o fim do mapa", "T3b-2: sem posição escolhida o início é o fim do MAPA", TKA,
-           "    return total, (mapa.latest_end() if total else None)", "    return total, None"))
+    add(_m("TKA65", "teclado", "sem posição escolhida o início é o fim do mapa, não o do último da lista", "T3b-2 (A2 corrigida): sem posição escolhida o início é o fim do último da lista, como o `save` da barra lateral", TKA,
+           "    return total, None", "    return total, (mapa.latest_end() if total else None)"))
     add(_m("TKA66", "teclado", "o índice além da lista não vai para o fim", "T3b-2: o que passa do tamanho da lista entra no fim", TKA,
-           "    return total, (mapa.latest_end() if total else None)", "    return bruto, (mapa.latest_end() if total else None)"))
+           "    return total, None", "    return bruto, None"))
     add(_m("TKA67", "teclado", "o início 0 passado pelo chamador vale como \"sem início\"", "T3b-2: o 0 é um início válido", TKA,
            L("    if inicio is None:", "        inicio = mapa.commands[indice - 1]"), L("    if not inicio:", "        inicio = mapa.commands[indice - 1]")))
     add(_m("TKA68", "teclado", "o início passado pelo chamador é ignorado", "T3b-2: o início do chamador vale no lugar da regra do anterior", TKA,
@@ -1760,6 +1760,9 @@ def catalogo() -> list[Mutante]:
            "        return f\"texto «{_curto(texto)}»\"", "        return f\"texto «{texto}»\""))
     add(_m("TKA77", "teclado", "o resumo de um comando do mapa esquece o texto", "T3b-13: o resumo do comando é o do conteúdo dele", TKA,
            "    return resumo_do_conteudo(comando.type, comando.target, comando.text)", "    return resumo_do_conteudo(comando.type, comando.target)"))
+    add(_m("TKA78", "teclado", "o início de quem entra no fim da lista é o fim do mapa, não o do último", "T3b-2 (A2 corrigida): o início é sempre o fim do anterior, como o `save` da barra lateral", TKA,
+           "        inicio = mapa.commands[indice - 1].effective_end if indice > 0 else 0.0",
+           "        inicio = (mapa.latest_end() if indice == total else mapa.commands[indice - 1].effective_end) if indice > 0 else 0.0"))
     # de evento do Qt para a tecla do Studio (teclado_teclas.py)
     add(_m("TKT01", "teclado", "fora da captura o teclado numérico também tem nomes próprios", "T3-10: o teclado numérico só vale na captura", TKT,
            "        if captura:", "        if True:"))

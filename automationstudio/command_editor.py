@@ -1810,8 +1810,9 @@ def indice_depois_da_selecao(linhas, ancora, linha_atual) -> int:
     """Onde um comando novo entra na lista: a regra do botão "＋ Adicionar comando", que o Insert do teclado (25.9, T3b) usa também. É a
     posição DEPOIS da maior linha selecionada (`linhas`); sem seleção, depois da âncora (`ancora`, a última seleção válida: o clique no
     botão pode tirar o foco da tabela, e em automações com centenas de linhas o comando novo não pode cair no fim por acidente); sem
-    âncora, depois da linha atual (`linha_atual`, negativa quando não há); sem nada disso, -1, que quer dizer "no fim" (a barra lateral lê
-    o -1 como "começa no fim do mapa"). Só faz a conta: quem lê a tabela é `CommandTableWidget.indice_de_insercao`."""
+    âncora, depois da linha atual (`linha_atual`, negativa quando não há); sem nada disso, -1, que quer dizer "no fim" (a barra lateral, ao
+    salvar, põe o comando no fim da lista, começando onde o último termina). Só faz a conta: quem lê a tabela é
+    `CommandTableWidget.indice_de_insercao`."""
     base = max(linhas) if linhas else ancora
     if base is None and linha_atual >= 0:
         base = linha_atual

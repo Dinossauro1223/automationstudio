@@ -257,20 +257,26 @@ def novo_comando(tipo: InputType, inicio: float = 0.0, programa: str = "") -> Co
 
 
 def lugar_do_novo(mapa: AutomationMap, bruto: int) -> tuple[int, float | None]:
-    """Em que posição da lista o comando novo entra e de que instante começa, dado o índice `bruto` que a tabela calcula (o do botão ＋:
-    `CommandTableWidget.indice_de_insercao`). Devolve (posição, início) para `criar_provisorio`, do jeito que a barra lateral decide
-    (`_show_command_sidebar` e o `save` dela, em main_window.py):
+    """Em que posição da lista o comando novo entra, dado o índice `bruto` que a tabela calcula (o do botão ＋:
+    `CommandTableWidget.indice_de_insercao`). Devolve (posição, início) para `criar_provisorio`, do jeito que a barra lateral decide ao SALVAR
+    (o `save` de `_show_command_sidebar`, em main_window.py):
 
-    - de 0 ao tamanho da lista: entra aí e o início é o da regra do anterior (devolve `None`: o `criar_provisorio` o calcula);
+    - de 0 ao tamanho da lista: entra aí;
     - o -1 ("sem posição escolhida") e o que passa do tamanho da lista (a pré-visualização de uma gravação conta linhas além dela): entra no
-      FIM da lista e começa no fim do MAPA (`latest_end()`, que não é o fim do último da lista quando um comando do meio termina depois);
-    - lista vazia: a primeira posição, com o início da regra do anterior (0).
+      FIM da lista;
+    - lista vazia: a primeira posição.
+
+    O início é, em todos os casos, o da regra do anterior (o fim do comando que ficou antes, `effective_end`, ativado ou não, e 0 na primeira
+    posição), e por isso o segundo valor é sempre `None`: o `criar_provisorio` o calcula. A ficha do T3b (A2) tinha tomado o `latest_end()` por
+    início do "sem posição escolhida" porque é o que a caixa "Começa em" mostra ao abrir; o `save` da barra o troca pelo fim do anterior, e
+    é o `save` que decide o que fica no mapa (corrigido ao escrever a simetria com a barra lateral de verdade). O segundo valor ficou no retorno
+    para a janela e o `criar_provisorio` não mudarem de forma; pode sair numa limpeza.
 
     Só lê o mapa."""
     total = len(mapa.commands)
     if 0 <= bruto <= total:
         return bruto, None
-    return total, (mapa.latest_end() if total else None)
+    return total, None
 
 
 def criar_provisorio(mapa: AutomationMap, indice: int, tipo: InputType, programa: str = "", inicio: float | None = None) -> Marca:
@@ -278,10 +284,10 @@ def criar_provisorio(mapa: AutomationMap, indice: int, tipo: InputType, programa
     marca dele. Desativado (F49), a execução, o teste e a pré-visualização o ignoram; válido, `mapa.validate()` não ganha erro por causa dele.
 
     O início é o fim do comando anterior da lista (`effective_end`, ativado ou não), e 0 na primeira posição: a regra da barra lateral
-    (`_show_command_sidebar`, em main_window.py). Quando o chamador passa `inicio` (inclusive o 0), ele vale no lugar dessa regra: é como a
-    janela leva ao provisório a outra regra da barra, a de "sem posição escolhida", que começa no fim do MAPA (`latest_end()`). Ninguém é
-    empurrado. IndexError: posição fora do mapa (o negativo do Python não vale); ValueError: as da fábrica, o `inicio` que não é um instante
-    entre elas. Nos dois casos o mapa não é tocado."""
+    (o `save` de `_show_command_sidebar`, em main_window.py). Quando o chamador passa `inicio` (inclusive o 0), ele vale no lugar dessa regra
+    (a janela de hoje não o usa: a barra lateral começa o comando novo sempre no fim do anterior). Ninguém é empurrado. IndexError: posição
+    fora do mapa (o negativo do Python não vale); ValueError: as da fábrica, o `inicio` que não é um instante entre elas. Nos dois casos o
+    mapa não é tocado."""
     total = len(mapa.commands)
     if not 0 <= indice <= total:
         raise IndexError(f"posição {indice} fora do mapa (de 0 a {total})")

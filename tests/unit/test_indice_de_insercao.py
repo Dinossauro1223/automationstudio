@@ -7,7 +7,8 @@ tests/gui/test_teclado_inserir_janela.py).
 
 A regra é a de sempre, e a primeira prova abaixo a repete como estava ESCRITA no botão, linha por linha, para o comportamento antigo ficar como
 referência permanente: depois da MAIOR linha selecionada; sem seleção, depois da âncora (a última seleção válida, que o clique no botão não
-apaga); sem âncora, depois da linha atual; sem nada disso, -1 ("no fim", que a barra lateral lê como "começa no fim do mapa").
+apaga); sem âncora, depois da linha atual; sem nada disso, -1 ("no fim": a barra lateral, ao salvar, põe o comando no fim da lista, começando
+onde o último termina).
 """
 from __future__ import annotations
 

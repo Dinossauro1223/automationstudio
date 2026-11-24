@@ -833,9 +833,9 @@ def test_tipo_invalido_ou_aplicativo_sem_programa_e_erro_antes_de_tocar_o_mapa(t
 
 
 # ------------------------------------------------------------------------------------------------ o início que o chamador escolhe
-# O botão ＋ da tabela e a barra lateral calculam o início de um jeito que o fim do anterior não cobre: com a lista sem posição escolhida
-# (`índice -1`) a barra começa no FIM DO MAPA (`latest_end()`), que não é o fim do último da lista quando um comando do meio termina depois dele.
-# A janela leva essa mesma regra para o provisório por este parâmetro (ficha do T3b, seção 4).
+# `criar_provisorio` aceita um início escolhido pelo chamador (inclusive o 0) no lugar da regra do fim do anterior. A janela de hoje não o usa: a
+# barra lateral começa o comando novo SEMPRE no fim do anterior, também sem posição escolhida (o `save` dela, em main_window.py; ficha do T3b,
+# seção 11, A2 corrigida). O parâmetro continua provado porque faz parte da função.
 def _provisorio_com_inicio(mapa: AutomationMap, indice: int, tipo, inicio) -> Marca:
     return criar_provisorio(mapa, indice, tipo, PROGRAMA if tipo == A else "", inicio=inicio)
 
@@ -880,8 +880,8 @@ def test_sem_inicio_escolhido_vale_a_regra_do_anterior_como_sempre(tipo):
 
 
 @pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
-def test_no_fim_com_o_fim_do_mapa_o_provisorio_comeca_onde_a_barra_lateral_comeca(tipo):
-    """Sem posição escolhida a barra lateral começa em `latest_end()` (a rotina `_show_command_sidebar` para índice -1 ou depois do fim)."""
+def test_o_inicio_escolhido_pode_ser_o_fim_do_mapa_que_nao_e_o_fim_do_ultimo(tipo):
+    """O início do chamador vale mesmo quando é um instante que a regra do anterior não daria (aqui, o fim do mapa, 9,0, e não o fim do último, 3,0)."""
     mapa = _mapa_com_o_fim_no_meio()
     assert mapa.latest_end() == pytest.approx(9.0) and mapa.commands[-1].effective_end == pytest.approx(3.0)
     marca = _provisorio_com_inicio(mapa, len(mapa.commands), tipo, mapa.latest_end())
@@ -944,8 +944,18 @@ def test_confirmar_o_provisorio_com_inicio_escolhido_cria_o_comando_nesse_instan
 # ------------------------------------------------------------------------------------------------ o lugar do comando novo
 # O botão ＋ (e o Insert) dão à janela um índice de `CommandTableWidget.indice_de_insercao()`: de 0 ao tamanho da lista, o -1 de "sem posição
 # escolhida" ou, com a pré-visualização de uma gravação na tabela, um número além do tamanho. `lugar_do_novo` o traduz do jeito que a barra
-# lateral o traduz (`_show_command_sidebar` e o `save` dela, em main_window.py): dentro da lista, o início é o do anterior; fora dela, entra no
-# fim da lista e começa no fim do MAPA (`latest_end()`).
+# lateral o traduz ao SALVAR (o `save` de `_show_command_sidebar`, em main_window.py): o -1 e o que passa do tamanho viram o tamanho da lista
+# e, em toda posição, o início é o fim do comando que ficou antes (`effective_end`, ativado ou não), e 0 na primeira. O valor que a caixa "Começa
+# em" mostra ao abrir (`latest_end()` quando não há posição) é sobrescrito por esse `save` e não vale: a ficha do T3b (A2) o tomou por regra, e a
+# leitura do `save`, ao escrever a simetria com a barra lateral de verdade, mostrou o engano.
+def _inicio_do_save_da_barra(mapa: AutomationMap, bruto: int) -> tuple[int, float]:
+    """A conta do `save` da barra lateral (modo "add"), escrita como ela a escreve: devolve (posição, início) do comando que ela salvaria."""
+    total = len(mapa.commands)
+    ativo = total if bruto < 0 else bruto
+    posicao = max(0, min(int(ativo), total))
+    return posicao, (mapa.commands[posicao - 1].effective_end if posicao > 0 else 0.0)
+
+
 @pytest.mark.parametrize("bruto", list(range(9)))
 def test_o_lugar_dentro_da_lista_e_o_pedido_e_o_inicio_fica_com_a_regra_do_anterior(bruto):
     mapa = _misto()
@@ -953,15 +963,19 @@ def test_o_lugar_dentro_da_lista_e_o_pedido_e_o_inicio_fica_com_a_regra_do_anter
 
 
 @pytest.mark.parametrize("bruto", [-1, 4, 5, 500], ids=["sem-posicao", "uma-alem", "duas-alem", "longe"])
-def test_o_lugar_fora_da_lista_e_o_fim_da_lista_e_o_inicio_e_o_fim_do_mapa(bruto):
+def test_o_lugar_fora_da_lista_e_o_fim_da_lista_e_o_inicio_fica_com_a_regra_do_anterior(bruto):
+    """O defeito que a leitura do `save` da barra lateral mostrou (T3b, A2 corrigida): sem posição escolhida a barra começa o comando no fim do
+    ÚLTIMO da lista (3,0 aqui) e não no fim do mapa (9,0, o `latest_end()` que a caixa mostrava e que o `save` troca)."""
     mapa = _mapa_com_o_fim_no_meio()
+    assert mapa.latest_end() == pytest.approx(9.0) and mapa.commands[-1].effective_end == pytest.approx(3.0), "o mapa de teste: os dois fins não coincidem"
+    assert lugar_do_novo(mapa, bruto) == (3, None)
     indice, inicio = lugar_do_novo(mapa, bruto)
-    assert indice == 3 and inicio == pytest.approx(9.0)
-    assert mapa.latest_end() == pytest.approx(inicio) and mapa.commands[-1].effective_end == pytest.approx(3.0), "não é o fim do último da lista"
+    marca = criar_provisorio(mapa, indice, K, inicio=inicio)
+    assert marca.indice == 3 and mapa.commands[marca.indice].start == pytest.approx(3.0)
 
 
 def test_a_posicao_logo_depois_do_ultimo_usa_o_fim_do_ultimo_como_a_barra_lateral():
-    """O `index == len` está DENTRO da regra do anterior: só o -1 e o que passa do tamanho começam no fim do mapa."""
+    """O `index == len` também é a regra do anterior (e o -1 e o que passa do tamanho viram esta mesma posição)."""
     mapa = _mapa_com_o_fim_no_meio()
     assert lugar_do_novo(mapa, 3) == (3, None)
 
@@ -975,11 +989,16 @@ def test_numa_lista_vazia_o_lugar_e_o_primeiro_e_o_inicio_e_zero(bruto):
     assert marca.indice == 0 and mapa.commands[0].start == 0.0
 
 
-def test_o_fim_do_mapa_nao_conta_os_desativados_como_a_barra_lateral():
+@pytest.mark.parametrize("desativados", [{"c3"}, {"c2"}, {"c1", "c2", "c3"}], ids=["o-ultimo", "o-do-meio", "todos"])
+def test_sem_posicao_o_inicio_e_o_fim_do_ultimo_mesmo_desativado_como_a_barra_lateral(desativados):
+    """`latest_end()` não conta os desativados; o `save` da barra lateral usa `commands[-1].effective_end`, ativado ou não: o comando novo começa
+    onde o último da LISTA termina, e desativar comandos não muda isso. Nos casos "o-ultimo" (o fim do mapa vira 9,0) e "todos" (vira 0,0) a regra
+    do fim do mapa daria outro instante; no "o-do-meio" os dois coincidem (3,0) e o caso fica para provar que a regra certa não o estragou."""
     mapa = _mapa_com_o_fim_no_meio()
-    mapa.set_commands_enabled({"c2"}, False)
+    mapa.set_commands_enabled(desativados, False)
     indice, inicio = lugar_do_novo(mapa, -1)
-    assert indice == 3 and inicio == pytest.approx(3.0)
+    marca = criar_provisorio(mapa, indice, K, inicio=inicio)
+    assert marca.indice == 3 and mapa.commands[3].start == pytest.approx(3.0)
 
 
 def test_o_lugar_so_le_o_mapa():
@@ -993,13 +1012,11 @@ def test_o_lugar_so_le_o_mapa():
 @pytest.mark.parametrize("tipo", NOVOS, ids=IDS_NOVOS)
 @pytest.mark.parametrize("bruto", [-1, 0, 2, 3, 99], ids=["sem-posicao", "comeco", "meio", "fim", "longe"])
 def test_criar_o_provisorio_no_lugar_pedido_entra_onde_a_barra_lateral_poria(tipo, bruto):
-    """As duas peças juntas, como a janela as usa: o provisório fica na posição que a barra lateral usaria ao salvar (`max(0, min(índice, len))`,
-    com o -1 virando `len`) e começa no instante que ela sugeriria."""
+    """As duas peças juntas, como a janela as usa: o provisório fica na posição e começa no instante que a barra lateral usaria ao salvar (a conta
+    do `save`, em `_inicio_do_save_da_barra`)."""
     mapa = _mapa_com_o_fim_no_meio()
     antes = _foto(mapa)
-    total = len(mapa.commands)
-    posicao_da_barra = total if bruto < 0 else max(0, min(bruto, total))
-    inicio_da_barra = (mapa.commands[bruto - 1].effective_end if bruto > 0 else 0.0) if 0 <= bruto <= total else mapa.latest_end()
+    posicao_da_barra, inicio_da_barra = _inicio_do_save_da_barra(mapa, bruto)
     indice, inicio = lugar_do_novo(mapa, bruto)
     marca = _provisorio_com_inicio(mapa, indice, tipo, inicio)
     assert marca.indice == posicao_da_barra
