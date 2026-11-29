@@ -152,7 +152,9 @@ class CommandDialog(QDialog):
 
     def __init__(self,command=None,parent=None):
         super().__init__(parent); self.setWindowTitle('Adicionar ação' if command is None else 'Editar ação'); self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding); self.setMinimumWidth(0); self.setMinimumHeight(0)
-        self._command=command or Command(); self._move_pos=None
+        # O comando NOVO nasce com os tempos globais das Configurações, lidos AGORA (a cada abertura do editor): o `Command()` em branco traz os de
+        # fábrica (1000 ms / 0,3 s), e `_load_fields` os copiaria por cima do que os campos receberam abaixo, de `core` (emenda A9 do T3b).
+        self._command=command or Command(wait_stable_ms=core.APP_STABLE_DEFAULT_MS, wait_after_open=core.APP_AFTER_OPEN_DEFAULT); self._move_pos=None
         self.type_combo=QComboBox(); self.type_combo.addItem('⌨ Pressionar uma tecla',InputType.KEY); self.type_combo.addItem('🖱 Clicar / segurar o mouse',InputType.MOUSE_BUTTON); self.type_combo.addItem('🖱 Mover o mouse para uma posição',InputType.MOUSE_MOVE); self.type_combo.addItem('↕ Rolar a roda do mouse',InputType.MOUSE_SCROLL); self.type_combo.addItem('⌨ Digitar um texto',InputType.TEXT); self.type_combo.addItem('▣ Abrir aplicativo',InputType.APP_OPEN); self.type_combo.addItem('⏳ Esperar',InputType.WAIT); self.type_combo.currentIndexChanged.connect(self._update_form)
         self.target_combo=QComboBox(); self.target_combo.setEditable(False)
         self.app_browse=QPushButton('Procurar executável…')

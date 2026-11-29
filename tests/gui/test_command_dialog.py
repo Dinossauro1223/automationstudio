@@ -313,6 +313,44 @@ def test_comando_novo_nasce_ativado(gui):
     assert _abrir().result_command().enabled is True
 
 
+def test_comando_novo_traz_os_tempos_globais_das_configuracoes(gui):
+    """A9 (T3b): a barra lateral abre o comando NOVO com "Estabilidade do aplicativo" e "Atraso após aplicativo pronto" das Configurações (os
+    "Tempos globais de execução"), e não com o 1000 ms / 0,3 s que o `Command()` em branco traz de fábrica. O construtor já tentava
+    (`setValue(core.APP_STABLE_DEFAULT_MS)`), mas `_load_fields` relia o comando em branco logo em seguida e desfazia: o ajuste das Configurações
+    não valia para nenhum comando criado pela barra lateral. O teste de simetria do teclado (tests/gui/test_teclado_novo_simetria.py) o achou."""
+    core.set_runtime_defaults(app_stable_ms=1250, app_after_open=0.45)  # o conftest devolve os padrões ao fim do teste
+    dialogo = _abrir()
+    assert dialogo.wait_stable.value() == 1250, "a tela abriu com a estabilidade de fábrica, não com a configurada"
+    assert dialogo.wait_after.value() == pytest.approx(0.45), "a tela abriu com o atraso de fábrica, não com o configurado"
+    _escolher_tipo(dialogo, A)
+    _preencher_abrir(dialogo)
+    comando = _aceitar(dialogo, gui)
+    assert comando.wait_stable_ms == 1250 and comando.wait_after_open == pytest.approx(0.45), (comando.wait_stable_ms, comando.wait_after_open)
+
+
+def test_o_comando_novo_acompanha_cada_mudanca_dos_tempos_globais(gui):
+    """Os padrões são lidos cada vez que o editor ABRE (e não uma vez só, na importação): dois editores, dois ajustes, dois resultados."""
+    for estavel, depois in ((1250, 0.45), (400, 0.125), (1000, 0.3)):
+        core.set_runtime_defaults(app_stable_ms=estavel, app_after_open=depois)
+        dialogo = _abrir()
+        assert (dialogo.wait_stable.value(), dialogo.wait_after.value()) == (estavel, pytest.approx(depois)), (estavel, depois)
+
+
+@pytest.mark.parametrize("estavel, depois", [(1500, 0.5), (1000, 0.3)], ids=["tempos-proprios", "tempos-iguais-aos-de-fabrica"])
+def test_comando_existente_mantem_os_proprios_tempos_com_outros_padroes_globais(gui, estavel, depois):
+    """O contraponto do A9: os padrões globais valem só para o comando NOVO. Abrir um comando que já existe e salvar sem mexer em nada o mantém
+    (regra do item 2.07), inclusive o que por acaso tem os valores de fábrica (1000 ms / 0,3 s): ele NÃO vira o padrão configurado agora."""
+    core.set_runtime_defaults(app_stable_ms=1250, app_after_open=0.45)
+    original = Command(type=A, target="notepad.exe", start=0.0, duration=0.0, wait_stable_ms=estavel, wait_after_open=depois)
+    resultado = _abrir(original).result_command()
+    assert resultado.wait_stable_ms == estavel and resultado.wait_after_open == pytest.approx(depois), (
+        resultado.wait_stable_ms, resultado.wait_after_open)
+    recarregado = _abrir(Command(type=K, target="F", start=0.0, duration=0.1))
+    recarregado.load_command(original)
+    saida = recarregado.result_command()
+    assert saida.wait_stable_ms == estavel and saida.wait_after_open == pytest.approx(depois), "trocar de comando com o painel aberto também mantém"
+
+
 def test_o_grupo_do_comando_nao_some_quando_o_painel_nao_conhece_o_mapa(gui):
     # O painel lateral não entrega o mapa ao editor; antes, o grupo caía em "Sem grupo" e era apagado ao salvar.
     comando = Command(type=K, target="D", start=0.0, duration=0.1, group="D", group_id="grp_001315")

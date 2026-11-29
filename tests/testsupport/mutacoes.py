@@ -2440,6 +2440,31 @@ def catalogo() -> list[Mutante]:
            EDI, "precision = f'ilegível ({_valor_curto(confidence)})'", "precision = 'ilegível'", modo=i))
     add(_m("EDI38", "editor", "o valor ilegível aparece inteiro no rótulo da lista (centenas de caracteres)", "o rótulo mostra o valor cortado em 20 caracteres",
            EDI, '    return texto if len(texto) <= limite else texto[:limite - 3] + "..."', "    return texto", modo=i))
+    # ---------------------------------------------------------------------------------------------- editor: o comando NOVO e os tempos globais (A9 do T3b)
+    add(_m("EDI39", "editor", "o comando novo da barra lateral volta a nascer com 1000 ms / 0,3 s de fábrica, não com os tempos globais das Configurações",
+           "A9: o editor abre o comando NOVO com os tempos globais configurados (Estabilidade e Atraso), lidos a cada abertura",
+           EDI, "        self._command=command or Command(wait_stable_ms=core.APP_STABLE_DEFAULT_MS, wait_after_open=core.APP_AFTER_OPEN_DEFAULT); self._move_pos=None",
+           "        self._command=command or Command(); self._move_pos=None", modo=i))
+    add(_m("EDI40", "editor", "só a estabilidade do comando novo segue os tempos globais (o atraso volta ao de fábrica)",
+           "A9: os DOIS tempos globais valem para o comando novo",
+           EDI, "Command(wait_stable_ms=core.APP_STABLE_DEFAULT_MS, wait_after_open=core.APP_AFTER_OPEN_DEFAULT); self._move_pos=None",
+           "Command(wait_stable_ms=core.APP_STABLE_DEFAULT_MS); self._move_pos=None", modo=i))
+    add(_m("EDI41", "editor", "só o atraso do comando novo segue os tempos globais (a estabilidade volta à de fábrica)",
+           "A9: os DOIS tempos globais valem para o comando novo",
+           EDI, "Command(wait_stable_ms=core.APP_STABLE_DEFAULT_MS, wait_after_open=core.APP_AFTER_OPEN_DEFAULT); self._move_pos=None",
+           "Command(wait_after_open=core.APP_AFTER_OPEN_DEFAULT); self._move_pos=None", modo=i))
+    add(_m("EDI42", "editor", "o editor de um comando que JÁ existe passa a usar os tempos globais no lugar dos que o comando tem",
+           "A9: os tempos globais valem só para o comando novo; abrir e salvar um comando existente o mantém (achado 2.07)",
+           EDI, "        self._command=command or Command(wait_stable_ms=core.APP_STABLE_DEFAULT_MS, wait_after_open=core.APP_AFTER_OPEN_DEFAULT); self._move_pos=None",
+           L("        self._command=command or Command(); self._move_pos=None",
+             "        if command is not None:",
+             "            self._command.wait_stable_ms, self._command.wait_after_open = core.APP_STABLE_DEFAULT_MS, core.APP_AFTER_OPEN_DEFAULT"), modo=i))
+    add(_m("EDI43", "editor", "trocar de comando com o painel aberto (load_command) passa a usar os tempos globais no lugar dos do comando carregado",
+           "A9: os tempos globais valem só para o comando novo, nunca para o que se carrega no painel aberto",
+           EDI, L("        self._command = copy.deepcopy(command)", "        self._reload_from_command()"),
+           L("        self._command = copy.deepcopy(command)",
+             "        self._command.wait_stable_ms, self._command.wait_after_open = core.APP_STABLE_DEFAULT_MS, core.APP_AFTER_OPEN_DEFAULT",
+             "        self._reload_from_command()"), modo=i))
 
     # ---------------------------------------------------------------------------------------------- redes de segurança dos testes
     add(_m("NET01", "redes", "a rede que bloqueia abrir aplicativo de verdade nos testes é desligada", "nenhum teste abre um aplicativo na máquina de quem roda a suíte",
