@@ -1333,9 +1333,11 @@ def catalogo() -> list[Mutante]:
 
     # ---- a ligação da edição pelo teclado com a janela (25.9, T3a): teclado_ligacao.py (o que a janela conta e o que se faz com os efeitos), teclado_aplicar.py
     # (o que se grava no mapa) e teclado_teclas.py (de evento do Qt para a tecla do Studio). Os testes são tests/unit/test_teclado_ligacao.py,
-    # test_teclado_aplicar.py, test_teclado_teclas.py e test_teclado_varredura.py. teclado_ui.py (a única peça com Qt) NÃO tem defeitos aqui: este
+    # test_teclado_aplicar.py, test_teclado_teclas.py e test_teclado_varredura.py. teclado_ui.py (a única peça com Qt) quase NÃO tem defeitos aqui: este
     # verificador roda com o dublê de widgets, que não a exercita; quem a cobre são os testes de janela com o Qt real (tests/gui/test_teclado_janela.py
-    # e, no comando novo, tests/gui/test_teclado_inserir_janela.py).
+    # e, no comando novo, tests/gui/test_teclado_inserir_janela.py e test_teclado_inserir_ponta_a_ponta.py). A exceção é a emenda A8 (família TKU, no
+    # fim do bloco da camada 7): o registro das remoções adiadas, o `cancelar_o_novo` e o filtro das combinações são lógica que se prova com a janela de
+    # mentira de tests/unit/test_teclado_ui_a8.py.
     # O comando novo (25.9, T3b) continua as famílias do arquivo: TKL54 em diante (a ligação do Insert), TKA37 em diante (a fábrica e o provisório) e
     # TKE90 em diante (`abrir_novo` e as dicas), mais as duas famílias novas: TKN (o seletor de tipo, teclado_novo.py, com tests/unit/test_teclado_novo.py)
     # e TKI (a regra de onde o comando novo entra, command_editor.py, com tests/unit/test_indice_de_insercao.py). Cinco defeitos da T3a mudaram de
@@ -1344,6 +1346,7 @@ def catalogo() -> list[Mutante]:
     TKA = "automationstudio/teclado_aplicar.py"
     TKT = "automationstudio/teclado_teclas.py"
     TKN = "automationstudio/teclado_novo.py"
+    TKU = "automationstudio/teclado_ui.py"
     # a ligação: que teclas ela consome
     add(_m("TKL01", "teclado", "Ctrl e Alt chegam ao controlador (a ligação não os devolve à janela)", "T3-8: Ctrl+Z desfaz mesmo no meio de uma edição", TKL,
            L("        if tecla.ctrl or tecla.alt:", "            return False", "        identidade"), "        identidade"))
@@ -1589,7 +1592,7 @@ def catalogo() -> list[Mutante]:
            "        self._pendente = MENSAGEM_DO_CANCELAMENTO if recusa is None else recusa", "        self._pendente = recusa or \"\""))
     add(_m("TKL114", "teclado", "depois de confirmar a ligação ainda remove o provisório e troca a frase por \"Nada foi criado\"", "T3b-4: o Desmarcar confirma o comando novo; o Cancelar, o descarte, a recusa e o erro o removem", TKL,
            L("Ctrl+Z desfaz.\"", "                return", ""), L("Ctrl+Z desfaz.\"", "")))
-    add(_m("TKL115", "teclado", "o passo do histórico do comando novo tem outro nome", "T3b-4: o passo do histórico é \"Adicionar comando\", o mesmo da barra lateral", TKL,
+    add(_m("TKL115", "teclado", "o passo do histórico do comando novo tem outro nome", "T3b-4: o passo do histórico do comando novo se chama \"Adicionar comando\" (a barra lateral grava \"Alteração\": o teclado dá nome ao passo de propósito)", TKL,
            "ROTULO_DO_NOVO = \"Adicionar comando\"", "ROTULO_DO_NOVO = \"Adicionar\""))
     add(_m("TKL116", "teclado", "a frase do cancelamento muda", "T3b-13: as mensagens da barra de status", TKL,
            "MENSAGEM_DO_CANCELAMENTO = \"Cancelado: nenhum comando foi criado.\"", "MENSAGEM_DO_CANCELAMENTO = \"Cancelado.\""))
@@ -1925,6 +1928,160 @@ def catalogo() -> list[Mutante]:
            "    return (int(base) + 1) if base is not None else -1", "    return int(base) if base is not None else -1"))
     add(_m("TKI06", "teclado", "sem nada o comando novo entra no começo da lista", "T3b-2: a regra é a do botão ＋: sem nada, o -1 (\"no fim\")", EDI,
            "    return (int(base) + 1) if base is not None else -1", "    return (int(base) + 1) if base is not None else 0"))
+
+    # ---- T3b, camada 7: o Ctrl+, da janela (main_window.py) e o botão ＋ que o Insert repete (command_editor.py). Os dois são protegidos pelos
+    # testes estáticos (tests/static/test_ligacao_teclado.py); o comportamento de verdade só roda com o Qt real, no Actions.
+    add(_m("TKJ01", "teclado", "a ação das configurações perde o atalho Ctrl+,", "T3b-11: o Ctrl+, abre as configurações de qualquer lugar da janela", JAN,
+           "self.btn_settings.setShortcut(QKeySequence('Ctrl+,')); ", ""))
+    add(_m("TKJ02", "teclado", "o atalho das configurações vira Ctrl+. (a tecla do ponto)", "T3b-11: a combinação é Ctrl+,", JAN,
+           "self.btn_settings.setShortcut(QKeySequence('Ctrl+,'))", "self.btn_settings.setShortcut(QKeySequence('Ctrl+.'))"))
+    add(_m("TKJ03", "teclado", "o atalho Ctrl+, vai para a ação do monitor de execução em vez da das configurações", "T3b-11: o Ctrl+, é o botão ⚙ Configurações", JAN,
+           L("self.btn_settings.setShortcut(QKeySequence('Ctrl+,')); self.btn_settings.triggered.connect(self._open_settings)",
+             "        self.btn_monitor=toolbar.addAction('▣ Monitor de execução'); self.btn_monitor.triggered.connect(self._open_execution_monitor)"),
+           L("self.btn_settings.triggered.connect(self._open_settings)",
+             "        self.btn_monitor=toolbar.addAction('▣ Monitor de execução'); self.btn_monitor.setShortcut(QKeySequence('Ctrl+,')); self.btn_monitor.triggered.connect(self._open_execution_monitor)")))
+    add(_m("TKJ04", "teclado", "a ação das configurações abre o monitor de execução", "T3b-11: o atalho e o botão fazem o mesmo, `_open_settings`", JAN,
+           "self.btn_settings.triggered.connect(self._open_settings)", "self.btn_settings.triggered.connect(self._open_execution_monitor)"))
+    add(_m("TKJ05", "teclado", "o Ctrl+, passa a ser também o atalho de Refazer (no lugar do Ctrl+Y)", "T3b-11: nenhum outro atalho do programa usa o Ctrl+,", JAN,
+           "self.act_redo.setShortcut(QKeySequence('Ctrl+Y'))", "self.act_redo.setShortcut(QKeySequence('Ctrl+,'))"))
+    add(_m("TKJ06", "teclado", "o botão ＋ pede sempre o fim da lista, sem a regra que o Insert também usa", "T3b-2: o botão e o Insert usam o mesmo `indice_de_insercao`", EDI,
+           "        self.command_editor_requested.emit(None, self.indice_de_insercao())", "        self.command_editor_requested.emit(None, -1)"))
+    add(_m("TKJ07", "teclado", "`indice_de_insercao` deixa de usar a regra pura e devolve sempre o fim", "T3b-2: a regra do botão ＋ é uma só, `indice_depois_da_selecao`", EDI,
+           "        return indice_depois_da_selecao(self._selected_rows(), self._selection_anchor_row, self.table.currentRow())", "        return -1"))
+
+    # ---- T3b, camada 7, emenda A8: o comando novo no ar não pode ser gravado, guardado no histórico nem trocado de mapa. Quatro peças: a ligação (TKL118 em
+    # diante, tests/unit/test_teclado_ligacao.py), a janela do teclado (TKU, tests/unit/test_teclado_ui_a8.py), as guardas da janela principal (TKJ08 em diante,
+    # tests/unit/test_janela_guarda_do_novo.py e a "catraca" estática de tests/static/test_ligacao_teclado.py) e o que o Qt de verdade mostra (Actions).
+    add(_m("TKL118", "teclado", "o seletor de tipo aberto não conta como criação no ar", "A8: o seletor aberto é criação (a janela cancela antes de gravar)", TKL,
+           "        return bool(self._seletor.aberto or self._novo or self._criando)", "        return bool(self._novo or self._criando)"))
+    add(_m("TKL119", "teclado", "o comando novo em edição não conta como criação no ar", "A8: o comando novo em edição (com o provisório no mapa) é criação", TKL,
+           "        return bool(self._seletor.aberto or self._novo or self._criando)", "        return bool(self._seletor.aberto or self._criando)"))
+    # O TKL120 (tirar o `_criando` de `criando_novo`) NÃO existe: é equivalente. `_criando` só é verdadeiro junto com `_novo` (o `_pedir_novo` acende os dois de
+    # uma vez e só o `_criando` apaga antes), então a conta sem ele dá sempre a mesma resposta. Ele fica na expressão por clareza e como defesa; o comportamento
+    # que importa (há criação no ar dentro de `criar_novo`) é provado por `test_criando_novo_e_verdadeiro_dentro_de_criar_novo`. O número fica vago de propósito.
+    add(_m("TKL121", "teclado", "toda edição em andamento (a de um comando que já existe) conta como criação no ar", "A8: a edição comum não conta: ela não põe nada no mapa", TKL,
+           "        return bool(self._seletor.aberto or self._novo or self._criando)",
+           "        return bool(self._seletor.aberto or self._novo or self._criando or self._controlador.estado != Estado.NAVEGANDO)"))
+    add(_m("TKL122", "teclado", "a ligação retém também as teclas SEM Ctrl nem Alt durante a criação", "A8: só Ctrl/Alt + tecla são retidos (o resto é digitar)", TKL,
+           L("        if not (tecla.ctrl or tecla.alt):", "            return False", "        if tecla.ctrl and tecla.nome.upper() in _DESFAZER_E_REFAZER:"),
+           L("        if False:", "            return False", "        if tecla.ctrl and tecla.nome.upper() in _DESFAZER_E_REFAZER:")))
+    add(_m("TKL123", "teclado", "a combinação com Alt deixa de ser retida na criação", "A8: Alt + tecla também é retida", TKL,
+           "        if not (tecla.ctrl or tecla.alt):", "        if not tecla.ctrl:"))
+    add(_m("TKL124", "teclado", "a combinação com Ctrl deixa de ser retida na criação (Ctrl+V colaria ao lado do provisório)", "A8: Ctrl + tecla é retida (Ctrl+V e Ctrl+X)", TKL,
+           "        if not (tecla.ctrl or tecla.alt):", "        if not tecla.alt:"))
+    add(_m("TKL125", "teclado", "o Ctrl+Z e o Ctrl+Y também são retidos (a janela não os vê e a criação não é cancelada)", "A8: Ctrl+Z e Ctrl+Y seguem para a janela cancelar a criação", TKL,
+           "        if tecla.ctrl and tecla.nome.upper() in _DESFAZER_E_REFAZER:", "        if False:"))
+    add(_m("TKL126", "teclado", "só o Ctrl+Z segue; o Ctrl+Y é retido", "A8: Ctrl+Y também segue", TKL,
+           "_DESFAZER_E_REFAZER = frozenset({\"Z\", \"Y\"})", "_DESFAZER_E_REFAZER = frozenset({\"Z\"})"))
+    add(_m("TKL127", "teclado", "só o Ctrl+Y segue; o Ctrl+Z é retido", "A8: Ctrl+Z também segue", TKL,
+           "_DESFAZER_E_REFAZER = frozenset({\"Z\", \"Y\"})", "_DESFAZER_E_REFAZER = frozenset({\"Y\"})"))
+    add(_m("TKL128", "teclado", "Alt+Z e Alt+Y seguem como se fossem desfazer/refazer", "A8: só COM Ctrl o Z e o Y seguem; Alt+Z é uma combinação como as outras", TKL,
+           "        if tecla.ctrl and tecla.nome.upper() in _DESFAZER_E_REFAZER:", "        if tecla.nome.upper() in _DESFAZER_E_REFAZER:"))
+    add(_m("TKL129", "teclado", "a ligação nunca retém combinação nenhuma", "A8: Ctrl+V e Ctrl+X ficam retidos enquanto há criação", TKL,
+           "        return self.criando_novo()\n\n    # ---- o que a janela conta", "        return False\n\n    # ---- o que a janela conta"))
+    add(_m("TKL130", "teclado", "a ligação retém toda combinação com Ctrl/Alt, haja ou não criação no ar (Ctrl+C deixaria de copiar)", "A8: sem criação no ar nada é retido", TKL,
+           "        return self.criando_novo()\n\n    # ---- o que a janela conta", "        return True\n\n    # ---- o que a janela conta"))
+    add(_m("TKL131", "teclado", "`cancelar_o_novo` cancela mesmo sem criação no ar (e diz que cancelou)", "A8: sem criação no ar `cancelar_o_novo` não faz nada e devolve falso", TKL,
+           L("        if not self.criando_novo():", "            return False", "        self._guardado(self._cancelando_o_novo)"),
+           L("        if False:", "            return False", "        self._guardado(self._cancelando_o_novo)")))
+    add(_m("TKL132", "teclado", "`cancelar_o_novo` chama o trabalho sem o `_guardado` (um erro do teclado escapa para a janela)", "T3-13/A8: nenhuma exceção escapa da ligação", TKL,
+           "        self._guardado(self._cancelando_o_novo)", "        self._cancelando_o_novo()"))
+    add(_m("TKL133", "teclado", "`cancelar_o_novo` cancela mas devolve falso (o Ctrl+Z desfaz o passo anterior também)", "A8: devolve verdadeiro quando havia criação", TKL,
+           L("        self._guardado(self._cancelando_o_novo)", "        return True"), L("        self._guardado(self._cancelando_o_novo)", "        return False")))
+    add(_m("TKL134", "teclado", "cancelar com o seletor aberto não diz que nenhum comando foi criado", "A8: o dono que ouve o cancelamento do seletor lê a frase", TKL,
+           "        if no_seletor:", "        if False:"))
+    add(_m("TKL135", "teclado", "a ligação olha o seletor DEPOIS de descartar (já está fechado) e não diz nada", "A8: a frase depende de o seletor estar aberto ANTES do descarte", TKL,
+           L("        no_seletor = self._seletor.aberto", "        consumida = self._descartando()"), L("        consumida = self._descartando()", "        no_seletor = self._seletor.aberto")))
+    add(_m("TKL136", "teclado", "a frase do cancelamento do seletor sai errada", "A8: a frase é a do cancelamento (a mesma do Esc)", TKL,
+           L("        if no_seletor:", "            self._pendente = MENSAGEM_DO_CANCELAMENTO"), L("        if no_seletor:", "            self._pendente = MENSAGEM_DA_BARRA")))
+    add(_m("TKL137", "teclado", "a frase do cancelamento do seletor só aparece na próxima ação (não é mostrada na hora)", "A8: a frase aparece logo", TKL,
+           L("            self._pendente = MENSAGEM_DO_CANCELAMENTO", "            self._mostrar_pendente()", "        return consumida"),
+           L("            self._pendente = MENSAGEM_DO_CANCELAMENTO", "            pass", "        return consumida")))
+
+    # ---- a janela do teclado (teclado_ui.py): o registro das remoções adiadas, o `cancelar_o_novo` e o filtro das combinações
+    add(_m("TKU01", "teclado", "a remoção adiada não fica registrada (o `cancelar_o_novo` não a vê)", "A8: o registro leva a termo a remoção adiada antes de gravar", TKU,
+           "            self._adiados[ficha] = (provisorio, antes)", "            pass"))
+    add(_m("TKU02", "teclado", "a ficha do registro se repete (a segunda remoção adiada apaga a primeira)", "A8: uma ficha por remoção adiada, que não se repete", TKU,
+           "            self._proximo_adiado += 1", "            self._proximo_adiado += 0"))
+    add(_m("TKU03", "teclado", "o adiamento chama `_tirar_o_provisorio` direto, sem conferir o registro (o timer esquecido tira de novo)", "A4/A8: o timer esquecido não faz nada", TKU,
+           "            QTimer.singleShot(0, partial(self._tirar_o_adiado, ficha))", "            QTimer.singleShot(0, partial(self._tirar_o_provisorio, provisorio, antes))"))
+    add(_m("TKU04", "teclado", "o adiamento lê a ficha sem tirá-la do registro (o registro nunca esvazia)", "A8: a ficha sai do registro quando a remoção roda", TKU,
+           "        adiado = self._adiados.pop(ficha, None)", "        adiado = self._adiados.get(ficha)"))
+    add(_m("TKU05", "teclado", "levar as remoções a termo não zera o registro (o timer esquecido tira de novo)", "A8: o registro é zerado, o timer esquecido não acha ficha", TKU,
+           "        adiados, self._adiados = self._adiados, {}", "        adiados = dict(self._adiados)"))
+    add(_m("TKU06", "teclado", "levar as remoções a termo diz que não havia nenhuma", "A8: `_tirar_os_adiados` devolve se havia remoção pendente", TKU,
+           "        return bool(adiados)", "        return False"))
+    add(_m("TKU07", "teclado", "`cancelar_o_novo` não leva a termo a remoção adiada (o provisório vai junto ao salvar)", "A8: o cancelamento tira o provisório do mapa na hora", TKU,
+           "        return self._tirar_os_adiados() or cancelou", "        return cancelou"))
+    add(_m("TKU08", "teclado", "`cancelar_o_novo` leva as remoções a termo ANTES de pedir à ligação (a que ela adia fica no mapa)", "A8: ligação primeiro, registro depois", TKU,
+           L("        cancelou = self._ligacao.cancelar_o_novo()", "        return self._tirar_os_adiados() or cancelou"),
+           L("        cancelou = self._tirar_os_adiados()", "        return self._ligacao.cancelar_o_novo() or cancelou")))
+    add(_m("TKU09", "teclado", "`cancelar_o_novo` age com a janela do teclado desativada", "A8: desativada, a janela do teclado não cancela nada", TKU,
+           "        if not self._ativo or self._ligacao is None:", "        if self._ligacao is None:"))
+    add(_m("TKU10", "teclado", "um erro do teclado no `cancelar_o_novo` devolve None em vez de falso", "A8: o erro vai para o log e a resposta é falso", TKU,
+           "    @_seguro(False)\n    def cancelar_o_novo(self) -> bool:", "    @_seguro()\n    def cancelar_o_novo(self) -> bool:"))
+    add(_m("TKU11", "teclado", "o filtro retém as combinações também no editor de texto em linha (o Ctrl+V dele pararia)", "A8: só a TABELA retém combinações", TKU,
+           "        if na_tabela and self._ligacao.reter_combinacao(tecla):", "        if self._ligacao.reter_combinacao(tecla):"))
+    add(_m("TKU12", "teclado", "o filtro pergunta se retém mas deixa a combinação seguir", "A8: a combinação retida não chega à tabela", TKU,
+           "            return True   # (A8)", "            return False   # (A8)"))
+    add(_m("TKU13", "teclado", "o filtro não pergunta nunca se retém a combinação", "A8: Ctrl+V e Ctrl+X não chegam à tabela com a criação no ar", TKU,
+           "        if na_tabela and self._ligacao.reter_combinacao(tecla):", "        if False:"))
+    add(_m("TKU14", "teclado", "a remoção vinda de um aviso do Qt já não espera o laço de eventos", "A4: dentro do aviso a remoção é adiada (o clique do dono cairia na vizinha)", TKU,
+           "        if self._notificando:\n            self._proximo_adiado += 1", "        if False:\n            self._proximo_adiado += 1"))
+    add(_m("TKU15", "teclado", "`remover_novo` diz que não havia provisório depois de tirá-lo", "A6: devolve verdadeiro se havia provisório (tirado ou adiado)", TKU,
+           L("            self._tirar_o_provisorio(provisorio, antes)", "        return True"), L("            self._tirar_o_provisorio(provisorio, antes)", "        return False")))
+    add(_m("TKU16", "teclado", "o adiamento perde o `_seguro`: um erro ao tirar o provisório escapa do timer do Qt", "T3-13: nada que o Qt chama deixa uma exceção escapar", TKU,
+           "    @_seguro()\n    def _tirar_o_adiado(self, ficha: int) -> None:", "    def _tirar_o_adiado(self, ficha: int) -> None:"))
+    add(_m("TKU17", "teclado", "`remover_novo` esquece a seleção de antes (a próxima criação herda a antiga)", "T3b-9: a janela zera provisório e seleção de antes juntos", TKU,
+           "        self._provisorio, self._selecao_antes = None, []\n        if provisorio is None:", "        self._provisorio = None\n        if provisorio is None:"))
+
+    # ---- as guardas da janela principal (main_window.py): uma por função que grava, guarda no histórico ou troca o mapa
+    add(_m("TKJ08", "teclado", "o desfazer não cancela a criação (o `_pop` põe o mapa com o provisório na pilha do refazer)", "A8: o Ctrl+Z com a criação no ar cancela", JAN,
+           "    def _undo_map(self) -> None:\n        if self._cancelar_comando_novo():\n            return", "    def _undo_map(self) -> None:\n        if False:\n            return"))
+    add(_m("TKJ09", "teclado", "o refazer não cancela a criação", "A8: o Ctrl+Y com a criação no ar cancela", JAN,
+           "    def _redo_map(self) -> None:\n        if self._cancelar_comando_novo():\n            return", "    def _redo_map(self) -> None:\n        if False:\n            return"))
+    add(_m("TKJ10", "teclado", "o desfazer cancela a criação e DESFAZ também o passo anterior", "A8: com a criação no ar o Ctrl+Z só cancela; o seguinte desfaz", JAN,
+           "    def _undo_map(self) -> None:\n        if self._cancelar_comando_novo():\n            return", "    def _undo_map(self) -> None:\n        if self._cancelar_comando_novo():\n            pass"))
+    add(_m("TKJ11", "teclado", "o refazer cancela a criação e REFAZ também o passo seguinte", "A8: com a criação no ar o Ctrl+Y só cancela", JAN,
+           "    def _redo_map(self) -> None:\n        if self._cancelar_comando_novo():\n            return", "    def _redo_map(self) -> None:\n        if self._cancelar_comando_novo():\n            pass"))
+    add(_m("TKJ12", "teclado", "editar o mapa (e guardar no histórico) com a criação no ar não a cancela", "A8: `_on_map_edited` cancela antes de gravar e guardar", JAN,
+           "        self._cancelar_comando_novo()\n        # Comandos mudaram na tabela", "        pass\n        # Comandos mudaram na tabela"))
+    add(_m("TKJ13", "teclado", "editar pela linha do tempo com a criação no ar não a cancela", "A8: `_on_timeline_edited` cancela antes de gravar", JAN,
+           "    def _on_timeline_edited(self) -> None:\n        self._cancelar_comando_novo()", "    def _on_timeline_edited(self) -> None:\n        pass"))
+    add(_m("TKJ14", "teclado", "trocar de automação com a criação no ar não a cancela (o provisório fica no mapa que saiu)", "A8b: `_on_map_selected` cancela antes de trocar o mapa", JAN,
+           "    def _on_map_selected(self,current,_previous) -> None:\n        self._cancelar_comando_novo()", "    def _on_map_selected(self,current,_previous) -> None:\n        pass"))
+    add(_m("TKJ15", "teclado", "a cadeia de automações troca de mapa sem cancelar a criação", "A8: `_on_chain_requested` cancela antes", JAN,
+           "        self._cancelar_comando_novo()  # 25.9 (A8): trocar de mapa no meio da criação de um comando pelo teclado a cancela antes\n", "        pass\n"))
+    add(_m("TKJ16", "teclado", "apagar a automação com a criação no ar não a cancela", "A8: `_delete_current_map` cancela antes", JAN,
+           "    def _delete_current_map(self) -> None:\n        self._cancelar_comando_novo()", "    def _delete_current_map(self) -> None:\n        pass"))
+    add(_m("TKJ17", "teclado", "configurar a automação (grava o mapa) com a criação no ar não a cancela", "A8: `_configure_current_map` cancela antes", JAN,
+           "    def _configure_current_map(self) -> None:\n        self._cancelar_comando_novo()", "    def _configure_current_map(self) -> None:\n        pass"))
+    add(_m("TKJ18", "teclado", "salvar com a criação no ar grava o provisório no arquivo", "A8: `_save_current_map` cancela antes de gravar", JAN,
+           "    def _save_current_map(self) -> None:\n        self._cancelar_comando_novo()", "    def _save_current_map(self) -> None:\n        pass"))
+    add(_m("TKJ19", "teclado", "terminar a gravação (grava o mapa) com a criação no ar não a cancela", "A8: `_finalize_recording` cancela antes", JAN,
+           "        self._cancelar_comando_novo()  # 25.9 (A8): o mapa da gravação pode ser o que tem um comando novo do teclado no ar\n", "        pass\n"))
+    add(_m("TKJ20", "teclado", "cancelar a gravação com a criação no ar não a cancela", "A8: `_cancel_recording` cancela antes", JAN,
+           "        self._cancelar_comando_novo()  # 25.9 (A8)\n        self.recorder.cancel()", "        pass\n        self.recorder.cancel()"))
+    add(_m("TKJ21", "teclado", "terminar a demonstração do tutorial (grava o mapa) com a criação no ar não a cancela", "A8: `_finish_tutorial_demo` cancela antes", JAN,
+           "    def _finish_tutorial_demo(self) -> None:\n        self._cancelar_comando_novo()", "    def _finish_tutorial_demo(self) -> None:\n        pass"))
+    add(_m("TKJ22", "teclado", "a troca de automação só cancela a criação depois de checar o caso sem automação", "A8: a guarda é a PRIMEIRA coisa de `_on_map_selected`", JAN,
+           L("        self._cancelar_comando_novo()  # 25.9 (A8): o comando novo do teclado mora no mapa que está saindo; cancelar ANTES de trocar o mapa atual",
+             "        if current is None:", "            self._current_map=None", "            return"),
+           L("        if current is None:", "            self._current_map=None", "            return", "        self._cancelar_comando_novo()")))
+    add(_m("TKJ23", "teclado", "a troca de automação cancela a criação só DEPOIS de apontar o mapa novo (a guarda acharia o provisório no mapa errado)", "A8b: cancelar antes de `self._current_map` mudar", JAN,
+           L("        self._cancelar_comando_novo()  # 25.9 (A8): o comando novo do teclado mora no mapa que está saindo; cancelar ANTES de trocar o mapa atual",
+             "        if current is None:", "            self._current_map=None", "            return",
+             "        self._current_map=self.project_manager.maps.get(current.text())"),
+           L("        if current is None:", "            self._current_map=None", "            return",
+             "        self._current_map=self.project_manager.maps.get(current.text())", "        self._cancelar_comando_novo()")))
+    add(_m("TKJ24", "teclado", "a guarda cancela mas responde sempre que não havia nada (o desfazer segue e desfaz o passo anterior)", "A8: a guarda devolve o que o teclado diz", JAN,
+           "        return bool(teclado is not None and teclado.cancelar_o_novo())", "        return bool(teclado is not None and teclado.cancelar_o_novo() and False)"))
+    add(_m("TKJ25", "teclado", "a guarda exige que o teclado exista (falha na janela sem teclado ou no meio do `__init__`)", "A8: a guarda funciona sem `self.teclado`", JAN,
+           "        teclado = getattr(self, \"teclado\", None)", "        teclado = self.teclado"))
+    add(_m("TKJ26", "teclado", "a guarda pede ao teclado que REMOVA o comando novo em vez de cancelar a criação", "A8: a guarda chama `cancelar_o_novo` (a ligação limpa o estado e a dica)", JAN,
+           "        return bool(teclado is not None and teclado.cancelar_o_novo())", "        return bool(teclado is not None and teclado.remover_novo())"))
+    add(_m("TKJ27", "teclado", "a guarda devolve o contrário do que o teclado diz", "A8: verdadeiro = havia criação no ar", JAN,
+           "        return bool(teclado is not None and teclado.cancelar_o_novo())", "        return not bool(teclado is not None and teclado.cancelar_o_novo())"))
 
     # ---- as regras ligadas à ativação (ativacao.py, ativacao_ui.py) e à janela (main_window.py, protegida pelo teste estático)
     add(_m("ATV63", "ativacao", "a tecla que o mapa JÁ TEM passa a ser recusada se for reservada (mapas antigos deixariam de salvar)",

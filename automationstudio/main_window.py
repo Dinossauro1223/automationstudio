@@ -477,7 +477,8 @@ class MainWindow(QMainWindow):
         toolbar.addSeparator()
         self.act_undo=toolbar.addAction('↶ Desfazer'); self.act_undo.setShortcut(QKeySequence('Ctrl+Z')); self.act_undo.triggered.connect(self._undo_map)
         self.act_redo=toolbar.addAction('↷ Refazer'); self.act_redo.setShortcut(QKeySequence('Ctrl+Y')); self.act_redo.triggered.connect(self._redo_map)
-        self.btn_settings=toolbar.addAction('⚙ Configurações'); self.btn_settings.triggered.connect(self._open_settings)
+        # Ctrl+, abre as configurações de qualquer lugar da janela, como o botão (T3b-11, 25.9); nenhum outro atalho do programa usa essa combinação.
+        self.btn_settings=toolbar.addAction('⚙ Configurações'); self.btn_settings.setShortcut(QKeySequence('Ctrl+,')); self.btn_settings.triggered.connect(self._open_settings)
         self.btn_monitor=toolbar.addAction('▣ Monitor de execução'); self.btn_monitor.triggered.connect(self._open_execution_monitor)
         self.btn_tutorial=toolbar.addAction('❔ Tutorial'); self.btn_tutorial.triggered.connect(self._open_tutorial)
         self.btn_toggle_keyboard=toolbar.addAction('⌨ Mostrar teclado'); self.btn_toggle_keyboard.setCheckable(True); self.btn_toggle_keyboard.triggered.connect(self._toggle_keyboard_overlay)
@@ -1139,6 +1140,7 @@ class MainWindow(QMainWindow):
             if current:
                 current.close()
     def _finish_tutorial_demo(self) -> None:
+        self._cancelar_comando_novo()  # 25.9 (A8)
         demo=self._current_map
         if demo is None: return
         hotkey,ok=QInputDialog.getText(self,'Escolha a tecla da demonstração','Escolha uma tecla ou combinação para iniciar/parar esta automação.\nEx.: CTRL+SHIFT+ALT+1 ou F13.',text=demo.hotkey or self.ativacao.sugerir_tecla())
@@ -1230,6 +1232,7 @@ class MainWindow(QMainWindow):
 
     def _on_chain_requested(self, next_name: str) -> None:
         """Inicia a próxima automação somente após término natural da anterior."""
+        self._cancelar_comando_novo()  # 25.9 (A8): trocar de mapa no meio da criação de um comando pelo teclado a cancela antes
         next_map = self.project_manager.maps.get(next_name)
         if next_map is None:
             self.status_bar.showMessage(f"Encadeamento ignorado: automação '{next_name}' não existe.", 5000)
@@ -1335,6 +1338,7 @@ class MainWindow(QMainWindow):
         self._register_all_hotkeys()
 
     def _delete_current_map(self) -> None:
+        self._cancelar_comando_novo()  # 25.9 (A8)
         if not self._current_map:
             return
         confirm = QMessageBox.question(
@@ -1357,6 +1361,7 @@ class MainWindow(QMainWindow):
                 return
 
     def _on_map_selected(self,current,_previous) -> None:
+        self._cancelar_comando_novo()  # 25.9 (A8): o comando novo do teclado mora no mapa que está saindo; cancelar ANTES de trocar o mapa atual
         if current is None:
             self._current_map=None
             return
@@ -1372,6 +1377,9 @@ class MainWindow(QMainWindow):
                 self.pages.setCurrentIndex(2)
 
     def _on_map_edited(self, label: str = "Alteração") -> None:
+        # 25.9 (A8): nunca salva nem guarda no histórico com um comando novo do teclado ainda no ar. A confirmação do próprio comando novo chega aqui já sem ele
+        # no ar (a ligação zera o estado antes de confirmar), então a guarda não a atrapalha.
+        self._cancelar_comando_novo()
         # Comandos mudaram na tabela -> normaliza tipos antes de salvar.
         if not self._current_map:
             return
@@ -1396,6 +1404,7 @@ class MainWindow(QMainWindow):
             self._show_detailed_error('Erro ao salvar a automação',exc)
 
     def _on_timeline_edited(self) -> None:
+        self._cancelar_comando_novo()  # 25.9 (A8)
         # Início/duração mudou por arrasto ou edição na timeline -> salva
         # e mantém a tabela (outra visão do mesmo mapa) sincronizada.
         if self._current_map and not self._restoring_history:
@@ -1430,11 +1439,24 @@ class MainWindow(QMainWindow):
             self._restoring_history=False
             self._update_history_actions()
 
+    def _cancelar_comando_novo(self) -> bool:
+        """25.9, T3b (emenda A8). O comando novo do teclado (Insert) mora, DESATIVADO, no mapa ao vivo até ser confirmado. Quem grava o mapa, guarda uma foto
+        dele no histórico (o Ctrl+Z e o Ctrl+Y incluídos) ou o troca no meio da criação o levaria junto: o `MapHistory` põe o mapa ao vivo na pilha oposta ao
+        desfazer, e um Ctrl+Y depois traria de volta, e gravaria no arquivo, um comando que o dono nunca confirmou. Por isso toda função desta janela que faz
+        uma dessas coisas chama esta ANTES (tests/static/test_ligacao_teclado.py cobra isso, também do código futuro). Cancela a criação, se há, como o Esc e
+        devolve se havia. `self.teclado` pode não existir: nasce no meio do `__init__` e some se ligar o teclado falhar."""
+        teclado = getattr(self, "teclado", None)
+        return bool(teclado is not None and teclado.cancelar_o_novo())
+
     def _undo_map(self) -> None:
+        if self._cancelar_comando_novo():
+            return  # 25.9 (A8): o Ctrl+Z no meio da criação cancela o comando novo e só isso (nada foi criado, nada a desfazer); o seguinte desfaz o passo anterior
         if self._current_map and self.history.undo(self._current_map):
             self._restore_history_view(); self.status_bar.showMessage('Alteração desfeita.', 1800)
 
     def _redo_map(self) -> None:
+        if self._cancelar_comando_novo():
+            return  # 25.9 (A8): idem para o Ctrl+Y
         if self._current_map and self.history.redo(self._current_map):
             self._restore_history_view(); self.status_bar.showMessage('Alteração refeita.', 1800)
 
@@ -1449,6 +1471,7 @@ class MainWindow(QMainWindow):
         self.speed_label.setText(f"Velocidade: {int(m.speed * 100)}%")
 
     def _configure_current_map(self) -> None:
+        self._cancelar_comando_novo()  # 25.9 (A8)
         if not self._current_map:
             return
         m = self._current_map
@@ -1697,6 +1720,7 @@ class MainWindow(QMainWindow):
     # ---- Import / Export --------------------------------------------
 
     def _save_current_map(self) -> None:
+        self._cancelar_comando_novo()  # 25.9 (A8)
         if self._current_map:
             self.project_manager.save_map(self._current_map)
             if self._recording_backup_map is not None and not self.recorder.is_recording:
@@ -2019,6 +2043,7 @@ class MainWindow(QMainWindow):
     def _finalize_recording(self) -> None:
         if not self.recorder.is_recording:
             return
+        self._cancelar_comando_novo()  # 25.9 (A8): o mapa da gravação pode ser o que tem um comando novo do teclado no ar
         commands = self.recorder.stop()
         target_map = self._recording_target_map
         self._recording_status_timer.stop()
@@ -2044,6 +2069,7 @@ class MainWindow(QMainWindow):
     def _cancel_recording(self) -> None:
         if not self.recorder.is_recording:
             return
+        self._cancelar_comando_novo()  # 25.9 (A8)
         self.recorder.cancel()
         target_map = self._recording_target_map
         backup = self._recording_backup_map

@@ -2050,7 +2050,9 @@ def test_o_clique_em_outra_linha_no_meio_da_criacao_a_descarta_e_a_linha_clicada
 
 
 def test_o_undo_no_meio_da_criacao_descarta_como_qualquer_outro_descarte(sem_erro_do_teclado):
-    """Ctrl+Z volta inteiro para a janela (Ctrl não chega à ligação); o desfazer refaz a tabela e a seleção muda: aí o descarte."""
+    """Ctrl+Z volta inteiro para a janela (Ctrl não chega à ligação); se o desfazer chegar a trocar o mapa, a tabela é refeita, a seleção muda e vem o
+    descarte de sempre. Desde a emenda A8 a janela cancela a criação ANTES do desfazer e não desfaz nada (o provisório não vai parar na pilha do refazer):
+    isso está provado abaixo (`cancelar_o_novo`) e em tests/static/test_ligacao_teclado.py; este teste é a rede de segurança do caminho antigo."""
     ligacao, porta, _ = _no_novo("E")
     assert _apertar(ligacao, Tecla("Z", "z", ctrl=True)) is False
     assert ligacao.editando() is True, "enquanto a janela não avisa que a seleção mudou, a edição segue"
@@ -2468,6 +2470,273 @@ def test_nos_mapas_reais_cancelar_a_criacao_deixa_o_mapa_identico(legacy_maps, n
             assert porta.selecionadas == selecao, "a seleção volta para onde estava"
 
 
+# ---------------------------------------------------------------------------------------------- A8: gravar, desfazer ou trocar de mapa no meio da criação
+# O provisório mora no mapa AO VIVO, desativado (T3b-4). Quem grava o mapa, guarda uma foto dele no histórico ou o troca no meio da criação o levaria
+# junto: ao desfazer, o `MapHistory` põe o mapa ao vivo (com o provisório) na pilha do "refazer", e um Ctrl+Y depois traria de volta, e gravaria no
+# arquivo, um comando fantasma. Por isso a janela cancela a criação ANTES de qualquer desses atos (ficha, emenda A8). A ligação oferece três coisas a
+# ela: `criando_novo` (há criação no ar?), `cancelar_o_novo` (cancela, e só isso) e `reter_combinacao` (o filtro da tabela não deixa Ctrl+V, Ctrl+X...
+# mexerem na lista com o provisório nela). A fiação na janela é provada em tests/static/test_ligacao_teclado.py e, com o Qt, em
+# tests/gui/test_teclado_inserir_ponta_a_ponta.py.
+CTRL_Z, CTRL_Y = Tecla("Z", "z", ctrl=True), Tecla("Y", "y", ctrl=True)
+COMBINACOES_RETIDAS = [Tecla("V", "v", ctrl=True), Tecla("X", "x", ctrl=True), Tecla("C", "c", ctrl=True), Tecla("A", "a", ctrl=True),
+                       Tecla("INSERT", ctrl=True), Tecla("DELETE", ctrl=True), Tecla("F4", alt=True), Tecla("Z", "z", alt=True),
+                       Tecla("V", "v", ctrl=True, shift=True)]
+# O que a tabela trata como desfazer/refazer é "Z/Y com Ctrl, com ou sem Shift e Alt" (command_editor.py): essas seguem, para a janela cancelar a criação.
+COMBINACOES_QUE_SEGUEM = [CTRL_Z, CTRL_Y, Tecla("Z", "z", ctrl=True, shift=True), Tecla("Y", "y", ctrl=True, alt=True)]
+NO_AR = ["seletor", "T", "M", "E", "A"]
+IDS_NO_AR = ["seletor", "tecla", "botao", "texto", "aplicativo"]
+
+
+def _com_a_criacao_no_ar(como, mapa=None, selecionadas=(0,)):
+    """(ligação, porta) com a criação no ar de um jeito: o seletor aberto, ou o comando novo de um tipo (T, M, E, A) em edição."""
+    if como == "seletor":
+        ligacao, porta, _ = _no_seletor(selecionadas, mapa)
+    else:
+        ligacao, porta, _ = _no_novo(como, selecionadas, mapa)
+    return ligacao, porta
+
+
+def _nome_da_combinacao(tecla):
+    return te.chave_da_tecla(tecla)
+
+
+# ---- `criando_novo`: do seletor aberto até o fim da criação
+@pytest.mark.parametrize("como", NO_AR, ids=IDS_NO_AR)
+def test_criando_novo_e_verdadeiro_com_o_seletor_aberto_e_com_o_comando_novo_em_edicao(como, sem_erro_do_teclado):
+    ligacao, _ = _com_a_criacao_no_ar(como)
+    assert ligacao.criando_novo() is True
+
+
+def test_criando_novo_e_falso_navegando_e_numa_edicao_de_comando_que_ja_existe(sem_erro_do_teclado):
+    ligacao, porta, _ = _nova(selecionadas=(TECLA,))
+    assert ligacao.criando_novo() is False
+    _apertar(ligacao, ENTER)
+    assert ligacao.editando() is True and ligacao.capturando() is True, "a edição da tecla de um comando que já existe está aberta"
+    assert ligacao.criando_novo() is False, "o provisório só existe na criação: editar um comando de verdade não é criar"
+    assert porta.provisorio is None
+
+
+# como a criação acaba: (id, onde ela estava, o ato que a termina)
+FINS_DA_CRIACAO = [
+    ("confirma", "T", lambda ligacao, porta: _digitar(ligacao, TECLA_Q, TECLA_Q)),
+    ("esc_na_edicao", "E", lambda ligacao, porta: _apertar(ligacao, ESC)),
+    ("descarte_da_edicao", "M", lambda ligacao, porta: ligacao.selecao_mudou()),
+    ("janela_do_programa_fechada", "A", lambda ligacao, porta: ligacao.aplicativo_resolvido(None)),
+    ("esc_no_seletor", "seletor", lambda ligacao, porta: _apertar(ligacao, ESC)),
+    ("b_no_seletor", "seletor", lambda ligacao, porta: _apertar(ligacao, LETRA["B"])),
+    ("foco_perdido_no_seletor", "seletor", lambda ligacao, porta: ligacao.perdeu_foco()),
+]
+
+
+@pytest.mark.parametrize("onde, acabar", [(f[1], f[2]) for f in FINS_DA_CRIACAO], ids=[f[0] for f in FINS_DA_CRIACAO])
+def test_criando_novo_volta_a_ser_falso_quando_a_criacao_acaba_de_qualquer_jeito(onde, acabar, sem_erro_do_teclado):
+    ligacao, porta = _com_a_criacao_no_ar(onde)
+    assert ligacao.criando_novo() is True
+    acabar(ligacao, porta)
+    assert ligacao.criando_novo() is False and ligacao.editando() is False and porta.provisorio is None
+
+
+def test_criando_novo_volta_a_ser_falso_depois_de_um_erro_no_meio_da_criacao(runtime_log):
+    ligacao, porta = _com_a_criacao_no_ar("T")
+    porta.falhar_em["aplicar_alvo"] = RuntimeError("a gravação estourou")
+    _digitar(ligacao, TECLA_Q, TECLA_Q)
+    assert any("a gravação estourou" in linha for linha in runtime_log)
+    assert ligacao.criando_novo() is False and ligacao.editando() is False
+
+
+def test_criando_novo_e_verdadeiro_dentro_de_criar_novo(sem_erro_do_teclado):
+    """O Qt pode nos chamar de volta de dentro de `criar_novo` (o provisório já está no mapa e a edição ainda não abriu): ali também há criação."""
+    ligacao, porta, _ = _no_seletor()
+    vistos = []
+    porta.ao_criar = lambda: vistos.append(ligacao.criando_novo())
+    _apertar(ligacao, LETRA["T"])
+    assert vistos == [True] and ligacao.criando_novo() is True
+
+
+# ---- `cancelar_o_novo`
+def test_cancelar_o_novo_sem_criacao_nao_faz_nada_e_diz_que_nao_havia(sem_erro_do_teclado):
+    ligacao, porta, _ = _nova(selecionadas=(0,))
+    antes = _foto(porta, ligacao)
+    assert ligacao.cancelar_o_novo() is False
+    assert _foto(porta, ligacao) == antes and porta.leituras == [] and porta.emissoes == []
+
+
+def test_cancelar_o_novo_deixa_em_paz_a_edicao_de_um_comando_que_ja_existe(sem_erro_do_teclado):
+    """Só o comando NOVO é provisório: a edição da tecla de um comando de verdade segue (e o desfazer da janela age como sempre, descartando-a)."""
+    ligacao, porta, _ = _nova(selecionadas=(TECLA,))
+    _apertar(ligacao, ENTER)
+    antes = _foto(porta, ligacao)
+    assert ligacao.cancelar_o_novo() is False
+    assert _foto(porta, ligacao) == antes and ligacao.editando() is True and porta.atalhos_suspensos is True
+
+
+def test_cancelar_o_novo_com_o_seletor_aberto_faz_o_mesmo_que_o_esc(sem_erro_do_teclado):
+    ligacao, porta, _ = _no_seletor(selecionadas=(2,))
+    antes = _foto_do_mapa(porta)
+    assert ligacao.cancelar_o_novo() is True
+    assert porta.chamadas == [("dica", DICA_NAVEGANDO, 0.0), ("dica", CANCELADO, 6.0)], "como o Esc: a dica da navegação volta e a frase diz que nada foi criado"
+    assert ligacao.editando() is False and ligacao.criando_novo() is False
+    assert _foto_do_mapa(porta) == antes and porta.provisorio is None and porta.emissoes == [] and porta.selecionadas == [2]
+    porta.esquecer()
+    assert _apertar(ligacao, LETRA["T"]) is False, "o seletor fechou: a letra segue o caminho dela"
+    assert porta.chamadas == [] and porta.leituras == []
+
+
+@pytest.mark.parametrize("letra", ["T", "M", "E", "A"])
+def test_cancelar_o_novo_em_edicao_faz_o_mesmo_que_o_cancelamento_do_dono(letra, sem_erro_do_teclado):
+    """A mesma criação, cancelada de dois jeitos: pelo dono (Esc, ou fechar a janela do programa) e por `cancelar_o_novo`. As chamadas à janela são as
+    mesmas, na mesma ordem: a marca sai, o provisório sai, a dica da navegação volta e a frase diz que nada foi criado (uma vez só)."""
+    pelo_dono, porta_do_dono, _ = _nova(selecionadas=(0,))
+    _digitar(pelo_dono, INSERT, LETRA[letra])
+    porta_do_dono.esquecer()
+    CANCELAR_POR_LETRA[letra](pelo_dono)
+    esperado = list(porta_do_dono.chamadas)
+    assert ("remover_novo",) in esperado and ("dica", CANCELADO, 6.0) in esperado, "(o que o dono faz é o que se compara)"
+    ligacao, porta, _ = _nova(selecionadas=(0,))
+    antes = _foto_do_mapa(porta)
+    _digitar(ligacao, INSERT, LETRA[letra])
+    assert len(porta.mapa.commands) == 7
+    porta.esquecer()
+    assert ligacao.cancelar_o_novo() is True
+    assert porta.chamadas == esperado
+    assert [c for c in porta.chamadas if c[0] == "dica" and c[2] > 0] == [("dica", CANCELADO, 6.0)], "a frase aparece uma vez só"
+    assert _foto_do_mapa(porta) == antes and porta.selecionadas == [0] and porta.provisorio is None and porta.emissoes == []
+    assert ligacao.editando() is False and ligacao.criando_novo() is False
+    assert porta.atalhos_suspensos is False and porta.relogio_ligado is False
+
+
+def test_cancelar_o_novo_uma_segunda_vez_diz_que_nao_havia_mais(sem_erro_do_teclado):
+    ligacao, porta = _com_a_criacao_no_ar("E")
+    assert ligacao.cancelar_o_novo() is True
+    porta.esquecer()
+    assert ligacao.cancelar_o_novo() is False and porta.chamadas == []
+
+
+def test_depois_de_cancelar_o_novo_a_edicao_de_um_comando_de_verdade_continua_sendo_comum(sem_erro_do_teclado):
+    """Como depois do B e do Esc: a ligação não pode ficar achando que há comando novo no ar. Se ficasse, a próxima edição, de um comando de verdade,
+    seria gravada como a de um provisório (sem a frase, com o passo do histórico errado) e acabaria REMOVIDA em vez de acabada."""
+    ligacao, porta = _com_a_criacao_no_ar("T")
+    ligacao.cancelar_o_novo()
+    porta.esquecer()
+    _digitar(ligacao, ENTER, Tecla("W", "w"), Tecla("W", "w"))
+    assert porta.emissoes == ["Editar tecla"] and porta.ultima_dica(temporaria=True) == "Tecla trocada para W. Ctrl+Z desfaz."
+    assert not {"criar_novo", "confirmar_novo", "remover_novo"} & set(porta.nomes())
+
+
+def test_depois_de_cancelar_o_novo_um_comando_novo_pode_ser_criado_de_novo(sem_erro_do_teclado):
+    ligacao, porta = _com_a_criacao_no_ar("seletor")
+    ligacao.cancelar_o_novo()
+    porta.esquecer()
+    _digitar(ligacao, INSERT, LETRA["T"], TECLA_Q, TECLA_Q)
+    assert porta.emissoes == [ROTULO_NOVO] and porta.mapa.commands[1].enabled is True and porta.provisorio is None
+    assert porta.ultima_dica(temporaria=True) == _criado(2, "tecla Q")
+
+
+def test_cancelar_o_novo_dentro_de_criar_novo_remove_o_provisorio_e_a_edicao_nao_abre(sem_erro_do_teclado):
+    ligacao, porta, _ = _no_seletor(selecionadas=(0,))
+    antes = _foto_do_mapa(porta)
+    respostas = []
+    porta.ao_criar = lambda: respostas.append(ligacao.cancelar_o_novo())
+    assert _apertar(ligacao, LETRA["T"]) is True
+    assert respostas == [True]
+    assert porta.chamadas == [("criar_novo", K), ("remover_novo",), ("dica", DICA_NAVEGANDO, 0.0), ("dica", CANCELADO, 6.0)]
+    assert _foto_do_mapa(porta) == antes and porta.provisorio is None and ligacao.editando() is False and porta.atalhos_suspensos is False
+
+
+def test_cancelar_o_novo_durante_a_confirmacao_e_um_nada(sem_erro_do_teclado):
+    """A confirmação AVISA a janela (`map_changed`), e a janela cancela a criação antes de gravar: nesse instante o comando já é de verdade. Cancelar tem
+    de ser um nada: se removesse o provisório, a confirmação apagaria o próprio comando que está criando."""
+    ligacao, porta = _com_a_criacao_no_ar("T")
+    _apertar(ligacao, TECLA_Q)
+    respostas = []
+    porta.ao_confirmar = lambda: respostas.append(ligacao.cancelar_o_novo())
+    _apertar(ligacao, TECLA_Q)
+    assert respostas == [False]
+    assert porta.mapa.commands[1].enabled is True and porta.emissoes == [ROTULO_NOVO] and porta.provisorio is None
+    assert "remover_novo" not in porta.nomes()
+    assert porta.ultima_dica(temporaria=True) == _criado(2, "tecla Q")
+
+
+def test_cancelar_o_novo_durante_a_gravacao_de_um_comando_que_ja_existe_e_um_nada(sem_erro_do_teclado):
+    """A gravação de uma edição comum também AVISA a janela, que cancela a criação antes de gravar: não há criação, e a edição termina normalmente."""
+    ligacao, porta, _ = _nova(selecionadas=(TECLA,))
+    respostas = []
+    porta.ao_aplicar = lambda: respostas.append(ligacao.cancelar_o_novo())
+    _digitar(ligacao, ENTER, Tecla("W", "w"), Tecla("W", "w"))
+    assert respostas == [False] and porta.emissoes == ["Editar tecla"]
+    assert porta.ultima_dica(temporaria=True) == "Tecla trocada para W. Ctrl+Z desfaz."
+
+
+def test_cancelar_o_novo_com_a_remocao_estourando_nao_deixa_a_excecao_escapar(runtime_log):
+    ligacao, porta = _com_a_criacao_no_ar("T")
+    porta.falhar_em["remover_novo"] = RuntimeError("a tabela travou")
+    assert ligacao.cancelar_o_novo() is True, "havia criação: foi cancelada, mesmo que a limpeza tenha falhado"
+    assert ligacao.editando() is False and ligacao.criando_novo() is False and any("a tabela travou" in linha for linha in runtime_log)
+    assert porta.ultima_dica(temporaria=True) == MENSAGEM_DO_ERRO
+
+
+@pytest.mark.parametrize("nome", NOMES_DOS_MAPAS, ids=IDS_DOS_MAPAS)
+def test_nos_mapas_reais_cancelar_o_novo_deixa_o_mapa_identico(legacy_maps, nome, sem_erro_do_teclado):
+    for posicao in POSICOES_NOS_MAPAS:
+        for como in NO_AR:
+            mapa = map_from_json(legacy_maps[nome])
+            antes = [comando.to_dict() for comando in mapa.commands]
+            ligacao, porta = _com_a_criacao_no_ar(como, mapa, _selecao_do_mapa(mapa, posicao))
+            assert (len(mapa.commands) == len(antes)) == (como == "seletor"), "o seletor não cria nada; os outros já puseram o provisório"
+            assert ligacao.cancelar_o_novo() is True, (nome, posicao, como)
+            assert _foto_do_mapa(porta) == antes, (nome, posicao, como)
+            assert porta.emissoes == [] and porta.provisorio is None and ligacao.editando() is False and ligacao.criando_novo() is False
+            assert porta.mapa.validate() == []
+
+
+# ---- `reter_combinacao`: o filtro da tabela não deixa Ctrl/Alt + tecla mexerem na lista com o provisório nela
+@pytest.mark.parametrize("como", NO_AR, ids=IDS_NO_AR)
+@pytest.mark.parametrize("tecla", COMBINACOES_RETIDAS, ids=[_nome_da_combinacao(t) for t in COMBINACOES_RETIDAS])
+def test_com_a_criacao_no_ar_as_combinacoes_de_ctrl_e_alt_sao_retidas(como, tecla, sem_erro_do_teclado):
+    """Ctrl+V colaria os comandos da área de transferência ao lado do provisório e Ctrl+X o recortaria: a tabela não pode ver essas teclas enquanto a
+    criação está no ar. (O texto do editor em linha não passa por aqui: o foco dele é do editor, não da tabela.)"""
+    ligacao, porta = _com_a_criacao_no_ar(como)
+    porta.esquecer()
+    assert ligacao.reter_combinacao(tecla) is True
+    assert porta.chamadas == [] and porta.leituras == [], "perguntar não mexe em nada"
+
+
+@pytest.mark.parametrize("como", NO_AR, ids=IDS_NO_AR)
+@pytest.mark.parametrize("tecla", COMBINACOES_QUE_SEGUEM, ids=[_nome_da_combinacao(t) for t in COMBINACOES_QUE_SEGUEM])
+def test_ctrl_z_e_ctrl_y_nao_sao_retidos_porque_quem_os_trata_e_a_janela(como, tecla, sem_erro_do_teclado):
+    """Desfazer e refazer chegam à janela (`_undo_map`, `_redo_map`), que cancela a criação em vez de mexer no histórico. Com o desfazer SEM nada para
+    desfazer (o botão desativado: o atalho não dispara) a tecla vem à tabela, e o filtro tem de deixá-la seguir, senão o Ctrl+Z cancelaria só às vezes."""
+    ligacao, _ = _com_a_criacao_no_ar(como)
+    assert ligacao.reter_combinacao(tecla) is False
+
+
+def test_sem_criacao_no_ar_nenhuma_combinacao_e_retida(sem_erro_do_teclado):
+    ligacao, porta, _ = _nova(selecionadas=(0,))
+    for tecla in COMBINACOES_RETIDAS + COMBINACOES_QUE_SEGUEM:
+        assert ligacao.reter_combinacao(tecla) is False, _nome_da_combinacao(tecla)
+    _apertar(ligacao, ENTER)   # a edição de um comando que já existe também não conta
+    for tecla in COMBINACOES_RETIDAS:
+        assert ligacao.reter_combinacao(tecla) is False, _nome_da_combinacao(tecla)
+
+
+@pytest.mark.parametrize("como", NO_AR, ids=IDS_NO_AR)
+def test_a_tecla_sem_ctrl_nem_alt_nunca_e_retida_por_reter_combinacao(como, sem_erro_do_teclado):
+    """As teclas comuns são da `tecla_pressionada` (que decide por estado); `reter_combinacao` só fala das combinações."""
+    ligacao, _ = _com_a_criacao_no_ar(como)
+    for tecla in (LETRA["T"], ENTER, ESC, Tecla("V", "v"), Tecla("DELETE"), Tecla("V", "V", shift=True), INSERT, Tecla("INSERT", shift=True), Tecla("SPACE", " ")):
+        assert ligacao.reter_combinacao(tecla) is False, te.chave_da_tecla(tecla)
+
+
+def test_reter_combinacao_nao_muda_o_efeito_de_tecla_pressionada_nas_combinacoes(sem_erro_do_teclado):
+    """Quem retém é o filtro da janela; `tecla_pressionada` segue deixando Ctrl/Alt + tecla para o Qt (regra da T3a, provada acima em outros testes)."""
+    for como in NO_AR:
+        ligacao, porta = _com_a_criacao_no_ar(como)
+        for tecla in COMBINACOES_RETIDAS + COMBINACOES_QUE_SEGUEM:
+            porta.esquecer()
+            assert _apertar(ligacao, tecla) is False and porta.chamadas == [], (como, _nome_da_combinacao(tecla))
+        assert ligacao.criando_novo() is True
+
+
 # ---------------------------------------------------------------------------------------------- a varredura
 TECLAS_DA_VARREDURA = [INSERT, INSERT, INSERT, LETRA["T"], LETRA["M"], LETRA["E"], LETRA["A"], LETRA["B"], TECLA_Q, Tecla("Z", "z"),
                        ENTER, ENTER, ESC, ESC, ESQ, DIR, CIMA, BAIXO, APOSTROFO, F2, SHIFT_ENTER, Tecla("TAB"), Tecla("SHIFT"),
@@ -2478,7 +2747,9 @@ METODOS_QUE_FALHAM = ["dica", "marcar", "desmarcar", "abrir_texto", "abrir_aplic
 ROTULOS_POSSIVEIS = {ROTULO_NOVO, "Editar tecla", "Editar botão", "Editar programa", "Editar texto", "Editar tempo apertado", "Editar espera"}
 
 
-def _varrer(seed: int, passos: int, com_falhas: bool):
+def _varrer(seed: int, passos: int, com_falhas: bool, com_cancelamento: bool = False):
+    """`com_cancelamento` (A8) junta ao sorteio o `cancelar_o_novo` e confere, depois de cada passo, o que a janela precisa dele. Desligado, o sorteio é o
+    de sempre (as sequências das varreduras que já existiam não mudam)."""
     azar = random.Random(seed)
     ligacao, porta, relogio = _nova(selecionadas=(0,))
     originais = _ids(porta)
@@ -2500,7 +2771,17 @@ def _varrer(seed: int, passos: int, com_falhas: bool):
         elif sorte < 0.71:
             ligacao.aplicativo_resolvido(azar.choice([None, "msedge.exe", "", "notepad.exe"]))
         elif sorte < 0.78:
-            getattr(ligacao, azar.choice(["selecao_mudou", "perdeu_foco", "descartar", "ganhou_foco"]))()
+            metodo = azar.choice(["selecao_mudou", "perdeu_foco", "descartar", "ganhou_foco"] + (["cancelar_o_novo"] if com_cancelamento else []))
+            if metodo == "cancelar_o_novo":
+                no_ar = ligacao.criando_novo()
+                chamadas = len(porta.chamadas)
+                assert ligacao.cancelar_o_novo() is no_ar, "devolve se havia criação no ar"
+                if no_ar:
+                    assert not ligacao.criando_novo() and not ligacao.editando() and porta.provisorio is None or com_falhas
+                else:
+                    assert len(porta.chamadas) == chamadas, "sem criação no ar, cancelar não faz nada"
+            else:
+                getattr(ligacao, metodo)()
         elif sorte < 0.84:
             relogio.advance(azar.choice([0.0, 0.05, 0.2, 0.5, 4.0]))
         elif sorte < 0.90:
@@ -2542,3 +2823,15 @@ def test_varredura_de_teclas_e_descartes_sem_falhas_nao_deixa_nada_para_tras(see
 @pytest.mark.parametrize("seed", range(6))
 def test_varredura_de_teclas_descartes_e_falhas_nao_deixa_nada_para_tras_nem_deixa_a_excecao_escapar(seed, runtime_log):
     _varrer(1000 + seed, 400, com_falhas=True)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_varredura_com_cancelamentos_da_criacao_nao_deixa_nada_para_tras(seed, sem_erro_do_teclado):
+    """A8: o `cancelar_o_novo` sorteado no meio das teclas, dos descartes e do relógio devolve se havia criação, deixa tudo limpo quando havia e não faz
+    nada quando não havia."""
+    _varrer(2000 + seed, 400, com_falhas=False, com_cancelamento=True)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_varredura_com_cancelamentos_e_falhas_nao_deixa_nada_para_tras_nem_deixa_a_excecao_escapar(seed, runtime_log):
+    _varrer(3000 + seed, 400, com_falhas=True, com_cancelamento=True)

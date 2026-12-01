@@ -22,7 +22,10 @@ Regras que valem para o arquivo todo:
   para o log e os testes de janela, que exigem o teclado funcionando, o pegam;
 - (T3b, ficha md/FICHA_TECLADO_T3B_25_9.md) o COMANDO NOVO do Insert mora no mapa como provisório, DESATIVADO, e só vira comando de verdade em
   `confirmar_novo`: até lá a janela não avisa ninguém (`map_changed` só sai na confirmação, e uma vez), e `remover_novo` devolve o mapa e a seleção
-  como estavam. A regra de onde ele entra é a do botão ＋ (`CommandTableWidget.indice_de_insercao`).
+  como estavam. A regra de onde ele entra é a do botão ＋ (`CommandTableWidget.indice_de_insercao`);
+- (T3b, emenda A8) como o provisório mora no mapa ao vivo, quem vai gravá-lo, guardar uma foto dele no histórico ou trocá-lo (o Ctrl+Z, o Ctrl+Y, salvar,
+  a linha do tempo, trocar de automação...) chama antes `cancelar_o_novo()`: a criação é cancelada e as remoções que o Qt adiou saem na hora. O filtro da
+  tabela retém Ctrl/Alt + tecla enquanto há criação no ar (menos Ctrl+Z e Ctrl+Y: esses cancelam).
 """
 from __future__ import annotations
 
@@ -170,6 +173,8 @@ class TecladoDaJanela(QObject):
         self._provisorio: teclado_aplicar.Marca | None = None   # (T3b) o comando novo do Insert, no mapa e DESATIVADO, até ser confirmado ou removido
         self._selecao_antes: list[str] = []                # (T3b) os ids selecionados antes de criar o comando novo: o que o Esc devolve à seleção
         self._notificando = 0                              # (T3b) > 0 enquanto o Qt nos avisa de uma mudança de seleção ou de foco (`_numa_notificacao`)
+        self._adiados: dict[int, tuple[teclado_aplicar.Marca, list[str]]] = {}   # (A8) as remoções que o Qt não deixou fazer ainda (`remover_novo`), por ficha
+        self._proximo_adiado = 0                           # (A8) a próxima ficha: um número que não se repete
         self._moldura: QFrame | None = None
         self._editor: QLineEdit | None = None
         self._seletor: SeletorDePrograma | None = None
@@ -462,10 +467,40 @@ class TecladoDaJanela(QObject):
         if provisorio is None:
             return False
         if self._notificando:
-            QTimer.singleShot(0, partial(self._tirar_o_provisorio, provisorio, antes))
+            self._proximo_adiado += 1
+            ficha = self._proximo_adiado
+            self._adiados[ficha] = (provisorio, antes)   # até o laço de eventos o provisório ainda está no mapa: quem for gravar o leva a termo (A8)
+            QTimer.singleShot(0, partial(self._tirar_o_adiado, ficha))
         else:
             self._tirar_o_provisorio(provisorio, antes)
         return True
+
+    @_seguro()
+    def _tirar_o_adiado(self, ficha: int) -> None:
+        """O adiamento de `remover_novo` chegou ao laço de eventos: tira o provisório, se ninguém o tirou antes. `_tirar_os_adiados` zera o registro, e então
+        não há ficha: o adiamento esquecido não faz nada (senão tiraria, depois, o provisório de uma criação NOVA que reaproveitou o mesmo id)."""
+        adiado = self._adiados.pop(ficha, None)
+        if adiado is not None:
+            self._tirar_o_provisorio(*adiado)
+
+    def _tirar_os_adiados(self) -> bool:
+        """Leva a termo JÁ as remoções que o Qt ainda não deixou fazer; devolve se havia alguma. Quem vai gravar o mapa, guardá-lo no histórico ou trocá-lo
+        não pode esperar o laço de eventos: até lá o provisório ainda está no mapa e iria junto (A8)."""
+        adiados, self._adiados = self._adiados, {}
+        for provisorio, antes in adiados.values():
+            self._tirar_o_provisorio(provisorio, antes)
+        return bool(adiados)
+
+    @_seguro(False)
+    def cancelar_o_novo(self) -> bool:
+        """A janela vai gravar o mapa, guardar uma foto dele no histórico (desfazer e refazer incluídos) ou trocá-lo: um comando novo ainda no ar não pode ir
+        junto, porque mora, desativado, no mapa ao vivo (A8). Cancela a criação como o Esc (a ligação o faz) e leva a termo, na hora, qualquer remoção que o
+        Qt ainda não deixou fazer (o clique que cancelou a criação já a deixou adiada). Devolve se havia criação no ar ou remoção pendente. Roda no meio do
+        gravar/desfazer da janela: um erro do teclado não pode escapar para lá (vai para o log e devolve False)."""
+        if not self._ativo or self._ligacao is None:
+            return False
+        cancelou = self._ligacao.cancelar_o_novo()
+        return self._tirar_os_adiados() or cancelou
 
     @_seguro()
     def _tirar_o_provisorio(self, provisorio, antes: list[str]) -> None:
@@ -588,6 +623,8 @@ class TecladoDaJanela(QObject):
             if foco is not None and foco is not objeto:
                 return False   # uma tecla que o editor de célula não quis e subiu até a tabela não é desta edição (sem foco algum, como num teste sem janela ativa, vale)
         tecla = self._tradutor.traduzir(evento, captura=self._ligacao.capturando())
+        if na_tabela and self._ligacao.reter_combinacao(tecla):
+            return True   # (A8) com um comando novo no ar, Ctrl+V/Ctrl+X... não mexem na lista com o provisório nela; Ctrl+Z e Ctrl+Y seguem para cancelar a criação
         return bool(self._ligacao.tecla_pressionada(tecla, evento.isAutoRepeat()))
 
     def _tecla_solta(self, objeto, evento) -> bool:

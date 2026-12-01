@@ -616,3 +616,431 @@ def test_a_confirmacao_da_janela_avisa_o_mapa_mesmo_se_a_tabela_falhar():       
     confirmar = _metodo(TECLADO_UI.read_text(encoding="utf-8"), "TecladoDaJanela", "confirmar_novo")
     assert confirmar is not None and _avisos_da_janela(confirmar) == 1, "`confirmar_novo` tem de avisar a janela exatamente uma vez"
     assert _emite_no_finally(confirmar), "o `map_changed.emit` de `confirmar_novo` não está num `finally`"
+
+
+# ================================================================================================ T3b, camada 7: o Ctrl+, da janela
+# Ficha: md/FICHA_TECLADO_T3B_25_9.md (T3b-11). O comportamento (abrir as configurações de qualquer lugar da janela, com a lista em foco e no meio de uma
+# edição pelo teclado) é provado com o Qt de verdade em tests/gui/test_teclado_inserir_ponta_a_ponta.py; aqui ficam as ligações de CÓDIGO que um
+# refatorador poderia desfazer sem que nenhum teste de lógica notasse.
+def _atalhos_das_acoes(fonte: str) -> dict[str, list[str]]:
+    """`{"self.btn_settings": ["Ctrl+,"], ...}`: o texto de cada `<ação>.setShortcut(QKeySequence("..."))` do módulo, por ação, na ordem em que aparece. Só
+    vale a forma que o código usa (um texto literal dentro de `QKeySequence`); um atalho montado de outro jeito não entra aqui, e é o teste de unicidade
+    (`_sequencias_de_atalho`, que olha todo `QKeySequence("...")` do pacote) quem o veria."""
+    achados: list[tuple[int, int, str, str]] = []
+    for no in ast.walk(ast.parse(fonte)):
+        if not (isinstance(no, ast.Call) and isinstance(no.func, ast.Attribute) and no.func.attr == "setShortcut" and len(no.args) == 1):
+            continue
+        sequencia = no.args[0]
+        nome = _nome_da_chamada(sequencia)
+        if (nome is not None and nome.rsplit(".", 1)[-1] == "QKeySequence" and len(sequencia.args) == 1
+                and isinstance(sequencia.args[0], ast.Constant) and isinstance(sequencia.args[0].value, str)):
+            achados.append((no.lineno, no.col_offset, _nome_pontuado(no.func.value) or "?", sequencia.args[0].value))
+    resultado: dict[str, list[str]] = {}
+    for _linha, _coluna, acao, texto in sorted(achados):
+        resultado.setdefault(acao, []).append(texto)
+    return resultado
+
+
+def _sequencias_de_atalho(fonte: str) -> list[str]:
+    """O texto de cada `QKeySequence("...")` do módulo, em minúsculas e sem espaços ("ctrl+,"): as combinações que o código registra, seja qual for a
+    chamada que as recebe (`setShortcut`, `QShortcut`...)."""
+    achadas = []
+    for no in ast.walk(ast.parse(fonte)):
+        nome = _nome_da_chamada(no)
+        if nome is not None and nome.rsplit(".", 1)[-1] == "QKeySequence" and len(no.args) == 1 and isinstance(no.args[0], ast.Constant) \
+                and isinstance(no.args[0].value, str):
+            achadas.append(no.args[0].value.replace(" ", "").lower())
+    return achadas
+
+
+def _ligacoes_do_sinal(fonte: str, sinal: str) -> list[str]:
+    """O argumento de cada `<sinal>(...)` do módulo, escrito como no código: `("self.btn_settings.triggered.connect")` -> `["self._open_settings"]`."""
+    return [ast.unparse(no.args[0]) for no in ast.walk(ast.parse(fonte)) if _nome_da_chamada(no) == sinal and len(no.args) == 1]
+
+
+_ATALHOS_SINTETICOS = '''
+class Janela:
+    def montar(self, barra):
+        self.a = barra.addAction("A"); self.a.setShortcut(QKeySequence("Ctrl+,")); self.a.triggered.connect(self.abrir)
+        self.b = barra.addAction("B"); self.b.setShortcut(QKeySequence('Ctrl+Z')); self.b.setShortcut(QtGui.QKeySequence("Ctrl+Y"))
+        self.c = barra.addAction("C"); self.c.setShortcut(QKeySequence(outro)); self.c.setShortcut(QKeySequence(Qt.CTRL | Qt.Key_Comma))
+        self.d = QShortcut(QKeySequence(" CTRL + , "), self)
+'''
+
+
+def test_o_verificador_le_os_atalhos_das_acoes_e_as_sequencias_do_codigo():
+    assert _atalhos_das_acoes(_ATALHOS_SINTETICOS) == {"self.a": ["Ctrl+,"], "self.b": ["Ctrl+Z", "Ctrl+Y"]}, "só os textos literais dentro de QKeySequence entram"
+    assert _atalhos_das_acoes("x = 1\n") == {}
+    assert sorted(_sequencias_de_atalho(_ATALHOS_SINTETICOS)) == ["ctrl+,", "ctrl+,", "ctrl+y", "ctrl+z"], "a conta olha toda `QKeySequence(\"...\")`, também a do `QShortcut`"
+    assert _ligacoes_do_sinal(_ATALHOS_SINTETICOS, "self.a.triggered.connect") == ["self.abrir"]
+    assert _ligacoes_do_sinal(_ATALHOS_SINTETICOS, "self.b.triggered.connect") == []
+
+
+def test_ctrl_virgula_e_o_atalho_da_acao_das_configuracoes():                                                                # T3b-11
+    atalhos = _atalhos_das_acoes(_janela())
+    assert atalhos.get("self.btn_settings") == ["Ctrl+,"], f"a ação ⚙ Configurações não tem o atalho Ctrl+, (e só ele): {atalhos}"
+    assert atalhos.get("self.act_undo") == ["Ctrl+Z"] and atalhos.get("self.act_redo") == ["Ctrl+Y"], f"os atalhos que já existiam mudaram: {atalhos}"
+
+
+def test_o_atalho_das_configuracoes_faz_o_mesmo_que_o_botao():                                                             # T3b-11
+    """Atalho e botão são a MESMA ação: o `triggered` dela vai para `_open_settings`, e ela mora na barra de ferramentas (um atalho de ação só vale numa
+    ação que está em algum widget da janela)."""
+    janela = _janela()
+    assert _ligacoes_do_sinal(janela, "self.btn_settings.triggered.connect") == ["self._open_settings"], "a ação das configurações não chama `_open_settings`"
+    criacoes = [ast.unparse(no.value) for no in ast.walk(ast.parse(janela))
+                if isinstance(no, ast.Assign) and len(no.targets) == 1 and _nome_pontuado(no.targets[0]) == "self.btn_settings"]
+    assert len(criacoes) == 1 and criacoes[0].startswith("toolbar.addAction("), f"`self.btn_settings` não nasce da barra de ferramentas: {criacoes}"
+    assert _metodo(janela, "MainWindow", "_open_settings") is not None, "MainWindow não tem `_open_settings`"
+
+
+def test_nenhum_outro_atalho_do_programa_usa_ctrl_virgula():                                                               # T3b-11
+    contagem = {arquivo.relative_to(PACOTE).as_posix(): _sequencias_de_atalho(arquivo.read_text(encoding="utf-8")).count("ctrl+,")
+                for arquivo in sorted(PACOTE.rglob("*.py"))}
+    achados = {nome: vezes for nome, vezes in contagem.items() if vezes}
+    assert achados == {"main_window.py": 1}, f"o Ctrl+, tem de estar numa só ação, a das configurações: {achados}"
+
+
+# ================================================================================================ T3b, camada 7, A8: o provisório nunca vai para o arquivo nem para o histórico
+# Ficha: md/FICHA_TECLADO_T3B_25_9.md (emenda A8). O comando provisório mora, DESATIVADO, no mapa ao vivo. O histórico (Ctrl+Z / Ctrl+Y) guarda o mapa ao vivo na
+# pilha oposta quando se desfaz ou refaz, e salvar grava o mapa ao vivo: quem faz uma dessas coisas, ou troca de mapa, no meio da criação leva o provisório junto
+# (um Ctrl+Y depois traria de volta, e gravaria no arquivo, um comando que o dono nunca confirmou). Por isso cada função da janela que faz uma delas cancela a
+# criação ANTES. O comportamento está provado sem Qt em tests/unit/test_teclado_ligacao.py (`cancelar_o_novo`) e com o Qt em
+# tests/gui/test_teclado_inserir_ponta_a_ponta.py; aqui ficam as regras de CÓDIGO que um refatorador (ou o T4) poderia desfazer sem que nenhum teste de lógica
+# notasse, e a que vale para o código FUTURO: uma função nova que grave ou troque de mapa chama a guarda ou entra, com o motivo, na lista de isentas.
+_GUARDA = "self._cancelar_comando_novo"
+_USOS_QUE_LEVAM_O_MAPA = ("self.project_manager.save_map", "self.history.commit", "self.history.undo", "self.history.redo", "self.history.prime")
+
+
+def _usos_do_mapa(no) -> list[int]:
+    """As linhas, dentro de `no`, em que se grava um mapa, se guarda uma foto dele no histórico (ou se desfaz/refaz) ou se troca o mapa atual
+    (`self._current_map = ...`)."""
+    linhas = []
+    for sub in ast.walk(no):
+        if _nome_da_chamada(sub) in _USOS_QUE_LEVAM_O_MAPA:
+            linhas.append(sub.lineno)
+        elif isinstance(sub, (ast.Assign, ast.AnnAssign)):
+            alvos = sub.targets if isinstance(sub, ast.Assign) else [sub.target]
+            if any(_nome_pontuado(alvo) == "self._current_map" for alvo in alvos):
+                linhas.append(sub.lineno)
+    return sorted(linhas)
+
+
+def _e_a_guarda(no) -> bool:
+    return isinstance(no, ast.Call) and _nome_da_chamada(no) == _GUARDA and not no.args and not no.keywords
+
+
+def _posicao_da_guarda(metodo) -> int | None:
+    """A posição, no CORPO do método, do primeiro comando que é a guarda: `self._cancelar_comando_novo()` sozinha, ou `if self._cancelar_comando_novo(): ...`.
+    Dentro de outro `if`, de um `try` ou de um laço não vale: ela tem de rodar SEMPRE."""
+    for posicao, no in enumerate(metodo.body):
+        if isinstance(no, ast.Expr) and _e_a_guarda(no.value):
+            return posicao
+        if isinstance(no, ast.If) and _e_a_guarda(no.test):
+            return posicao
+    return None
+
+
+def _cancela_antes_de_usar_o_mapa(metodo) -> bool:
+    """O método tem a guarda no corpo e ela vem ANTES do primeiro comando do corpo que grava, guarda no histórico ou troca o mapa (e há um)."""
+    guarda = _posicao_da_guarda(metodo)
+    usos = [posicao for posicao, no in enumerate(metodo.body) if _usos_do_mapa(no)]
+    return guarda is not None and bool(usos) and guarda < usos[0]
+
+
+def _sai_se_cancelou(metodo) -> bool:
+    """O primeiro comando do corpo (depois do docstring) é `if self._cancelar_comando_novo(): return` (um `return` sem valor, sem `else`): cancelar É a
+    resposta ao desfazer/refazer, e o histórico não é tocado."""
+    corpo = [no for no in metodo.body if not (isinstance(no, ast.Expr) and isinstance(no.value, ast.Constant) and isinstance(no.value.value, str))]
+    primeiro = corpo[0] if corpo else None
+    return (isinstance(primeiro, ast.If) and _e_a_guarda(primeiro.test) and not primeiro.orelse and len(primeiro.body) == 1
+            and isinstance(primeiro.body[0], ast.Return) and primeiro.body[0].value is None)
+
+
+def _retem_combinacoes_da_tabela(metodo) -> bool:
+    """`_tecla_apertada` devolve True (retém) quando a tecla é da TABELA E `self._ligacao.reter_combinacao(...)` diz que sim, e isso vem ANTES de
+    `self._ligacao.tecla_pressionada`. A conjunção importa: com `or`, o Ctrl+V do editor de texto em linha também seria retido."""
+    linhas = []
+    for no in ast.walk(metodo):
+        if (isinstance(no, ast.If) and isinstance(no.test, ast.BoolOp) and isinstance(no.test.op, ast.And) and not no.orelse
+                and [ast.unparse(item) for item in no.body] == ["return True"]):
+            operandos = [ast.unparse(valor) for valor in no.test.values]
+            if len(operandos) == 2 and "na_tabela" in operandos and any(o.startswith("self._ligacao.reter_combinacao(") for o in operandos):
+                linhas.append(no.lineno)
+    ligacao = [no.lineno for no in ast.walk(metodo) if _nome_da_chamada(no) == "self._ligacao.tecla_pressionada"]
+    return bool(linhas) and bool(ligacao) and min(linhas) < min(ligacao)
+
+
+def _decoradores(metodo) -> list[str]:
+    return [ast.unparse(item) for item in metodo.decorator_list]
+
+
+def _alvos_planos(atribuicao) -> list:
+    """Os alvos de um `ast.Assign`, com as tuplas abertas: `adiados, self._adiados = self._adiados, {}` tem dois."""
+    achados, fila = [], list(atribuicao.targets)
+    while fila:
+        alvo = fila.pop()
+        if isinstance(alvo, (ast.Tuple, ast.List)):
+            fila.extend(alvo.elts)
+        else:
+            achados.append(alvo)
+    return achados
+
+
+_JANELA_DO_A8 = '''
+class MainWindow:
+    def __init__(self):
+        self._current_map = None
+
+    def certa(self):
+        self._cancelar_comando_novo()
+        self.project_manager.save_map(self._current_map)
+
+    def certa_que_sai(self):
+        """Cancela e sai."""
+        if self._cancelar_comando_novo():
+            return
+        self.history.undo(self._current_map)
+
+    def troca_de_mapa_com_guarda(self, mapa):
+        self._cancelar_comando_novo()
+        self._current_map = mapa
+
+    def sem_guarda(self):
+        self.project_manager.save_map(self._current_map)
+
+    def guarda_tarde(self):
+        self.history.commit(self._current_map, "x")
+        self._cancelar_comando_novo()
+
+    def guarda_condicional(self, x):
+        if x:
+            self._cancelar_comando_novo()
+        self.project_manager.save_map(self._current_map)
+
+    def guarda_no_try(self):
+        try:
+            self._cancelar_comando_novo()
+        except Exception:
+            pass
+        self.project_manager.save_map(self._current_map)
+
+    def guarda_com_argumento(self):
+        self._cancelar_comando_novo(1)
+        self.project_manager.save_map(self._current_map)
+
+    def troca_de_mapa(self, mapa):
+        self._current_map = mapa
+
+    def anotada(self, mapa):
+        self._current_map: object = mapa
+
+    def so_le(self):
+        return self._current_map
+
+    def sai_mas_nao_sai(self):
+        if self._cancelar_comando_novo():
+            pass
+        self.history.undo(self._current_map)
+
+    def sai_com_valor(self):
+        if self._cancelar_comando_novo():
+            return 1
+        self.history.undo(self._current_map)
+
+    def sai_com_else(self):
+        if self._cancelar_comando_novo():
+            return
+        else:
+            self.history.undo(self._current_map)
+
+    def sai_depois_de_outra_coisa(self):
+        self.x = 1
+        if self._cancelar_comando_novo():
+            return
+        self.history.undo(self._current_map)
+
+    def sai_com_o_teste_trocado(self):
+        if not self._cancelar_comando_novo():
+            return
+        self.history.undo(self._current_map)
+
+    def chama_a_restauracao(self):
+        self._restore_history_view()
+'''
+
+
+def test_o_verificador_da_guarda_ve_o_uso_do_mapa_e_a_guarda():
+    metodo = lambda nome: _metodo(_JANELA_DO_A8, "MainWindow", nome)  # noqa: E731
+    for nome in ("certa", "certa_que_sai", "troca_de_mapa_com_guarda"):
+        assert _cancela_antes_de_usar_o_mapa(metodo(nome)), nome
+    for nome in ("sem_guarda", "guarda_tarde", "guarda_condicional", "guarda_no_try", "guarda_com_argumento", "troca_de_mapa", "anotada", "so_le"):
+        assert not _cancela_antes_de_usar_o_mapa(metodo(nome)), f"{nome}: a guarda tem de estar no corpo, sem argumento, antes do primeiro uso"
+    assert [bool(_usos_do_mapa(metodo(nome))) for nome in ("troca_de_mapa", "anotada", "sem_guarda", "so_le", "chama_a_restauracao")] == [True, True, True, False, False]
+    assert len(_usos_do_mapa(_metodo(_JANELA_DO_A8, "MainWindow", "__init__"))) == 1, "o `self._current_map = None` do `__init__` conta como troca (a regra o isenta pelo nome)"
+
+
+def test_o_verificador_da_saida_ve_o_if_que_sai():
+    metodo = lambda nome: _metodo(_JANELA_DO_A8, "MainWindow", nome)  # noqa: E731
+    assert _sai_se_cancelou(metodo("certa_que_sai")), "o docstring antes do `if` não atrapalha"
+    for nome in ("certa", "sai_mas_nao_sai", "sai_com_valor", "sai_com_else", "sai_depois_de_outra_coisa", "sai_com_o_teste_trocado", "sem_guarda"):
+        assert not _sai_se_cancelou(metodo(nome)), nome
+
+
+_FILTRO_SINTETICO = '''
+class Janela:
+    def certo(self, objeto, evento):
+        na_tabela = objeto is self._tabela.table
+        tecla = self._tradutor.traduzir(evento)
+        if na_tabela and self._ligacao.reter_combinacao(tecla):
+            return True
+        return bool(self._ligacao.tecla_pressionada(tecla, False))
+
+    def certo_com_a_ordem_trocada(self, objeto, evento):
+        if self._ligacao.reter_combinacao(tecla) and na_tabela:
+            return True
+        return bool(self._ligacao.tecla_pressionada(tecla, False))
+
+    def com_ou(self, objeto, evento):
+        if na_tabela or self._ligacao.reter_combinacao(tecla):
+            return True
+        return bool(self._ligacao.tecla_pressionada(tecla, False))
+
+    def sem_a_tabela(self, objeto, evento):
+        if self._ligacao.reter_combinacao(tecla):
+            return True
+        return bool(self._ligacao.tecla_pressionada(tecla, False))
+
+    def depois_da_ligacao(self, objeto, evento):
+        resposta = self._ligacao.tecla_pressionada(tecla, False)
+        if na_tabela and self._ligacao.reter_combinacao(tecla):
+            return True
+        return bool(resposta)
+
+    def devolve_falso(self, objeto, evento):
+        if na_tabela and self._ligacao.reter_combinacao(tecla):
+            return False
+        return bool(self._ligacao.tecla_pressionada(tecla, False))
+
+    def com_else(self, objeto, evento):
+        if na_tabela and self._ligacao.reter_combinacao(tecla):
+            return True
+        else:
+            pass
+        return bool(self._ligacao.tecla_pressionada(tecla, False))
+
+    def outra_pergunta(self, objeto, evento):
+        if na_tabela and self._ligacao.criando_novo():
+            return True
+        return bool(self._ligacao.tecla_pressionada(tecla, False))
+'''
+
+
+def test_o_verificador_do_filtro_ve_a_retencao_so_da_tabela_e_antes_da_ligacao():
+    metodo = lambda nome: _metodo(_FILTRO_SINTETICO, "Janela", nome)  # noqa: E731
+    assert _retem_combinacoes_da_tabela(metodo("certo")) and _retem_combinacoes_da_tabela(metodo("certo_com_a_ordem_trocada"))
+    for nome in ("com_ou", "sem_a_tabela", "depois_da_ligacao", "devolve_falso", "com_else", "outra_pergunta"):
+        assert not _retem_combinacoes_da_tabela(metodo(nome)), nome
+
+
+# ---- o código real
+_ISENTAS_DO_A8 = {
+    "_ensure_demo_automation_for_tutorial": "só roda sem nenhuma automação (`if self.project_manager.maps: return`): não há mapa em que criar comandos; grava a "
+                                            "demonstração recém-criada e a seleciona por `_select_map_by_name` (que passa por `_on_map_selected`)",
+    "_new_map": "grava o mapa que acabou de criar (outro, não o que a tabela mostra); a troca para ele passa por `_on_map_selected`, que cancela",
+    "_import_external_from_chooser": "grava o mapa importado (outro); a troca para ele passa por `_on_map_selected`, que cancela",
+    "_import_map": "grava o mapa importado (outro); a troca para ele passa por `_on_map_selected`, que cancela",
+    "_restore_history_view": "só roda depois de `_undo_map`/`_redo_map`, que já cancelaram a criação e saíram (outro chamador reprova: teste abaixo)",
+}
+
+
+def test_toda_funcao_da_janela_que_grava_guarda_historico_ou_troca_de_mapa_cancela_a_criacao_antes():           # A8
+    """A regra do código futuro: o `MainWindow` tem uma lista fechada de funções que gravam o mapa, guardam uma foto dele no histórico ou trocam o mapa
+    atual. Uma função NOVA nessa situação reprova aqui até chamar `self._cancelar_comando_novo()` antes do primeiro uso (ou ser isentada, com o motivo,
+    em `_ISENTAS_DO_A8`)."""
+    janela = _classe(_janela(), "MainWindow")
+    assert janela is not None
+    com_uso = {item.name: item for item in janela.body if isinstance(item, ast.FunctionDef) and item.name != "__init__" and _usos_do_mapa(item)}
+    assert len(com_uso) >= 15, f"o verificador deixou de achar as funções que gravam/trocam de mapa: {sorted(com_uso)}"
+    sem_guarda = sorted(nome for nome, item in com_uso.items() if nome not in _ISENTAS_DO_A8 and not _cancela_antes_de_usar_o_mapa(item))
+    assert sem_guarda == [], (f"estas funções gravam, guardam no histórico ou trocam o mapa sem cancelar antes o comando novo do teclado "
+                              f"(`if self._cancelar_comando_novo(): return` no desfazer/refazer; a chamada simples nas demais): {sem_guarda}")
+    obsoletas = sorted(nome for nome in _ISENTAS_DO_A8 if nome not in com_uso)
+    assert obsoletas == [], f"isenções de funções que já não gravam nem trocam de mapa (ou que sumiram): tire da lista {obsoletas}"
+
+
+def test_as_isencoes_tem_motivo_e_so_o_desfazer_e_o_refazer_restauram_a_historia():                                         # A8
+    assert all(len(motivo) > 40 for motivo in _ISENTAS_DO_A8.values()), "toda isenção diz por que é segura"
+    chamadores = _chamadores(_janela(), "MainWindow", "self._restore_history_view")
+    assert chamadores == ["_redo_map", "_undo_map"], f"`_restore_history_view` está isenta porque só roda depois de `_undo_map`/`_redo_map`: {chamadores}"
+
+
+def test_o_desfazer_e_o_refazer_cancelam_a_criacao_em_vez_de_mexer_no_historico():                                           # A8
+    """O Ctrl+Z no meio da criação cancela a criação (nada foi criado: o que se desfaz é o que o dono ainda não confirmou) e NÃO desfaz o passo anterior;
+    o Ctrl+Z seguinte desfaz. O que não pode acontecer é o histórico ver o mapa com o provisório: o `_pop` o põe na pilha oposta."""
+    for nome in ("_undo_map", "_redo_map"):
+        metodo = _metodo(_janela(), "MainWindow", nome)
+        assert metodo is not None, f"MainWindow não tem `{nome}`"
+        assert _sai_se_cancelou(metodo), f"`{nome}` não começa com `if self._cancelar_comando_novo(): return`"
+        assert _cancela_antes_de_usar_o_mapa(metodo)
+
+
+def test_a_guarda_da_janela_pergunta_ao_teclado_sem_exigir_que_ele_exista():                                                # A8
+    """`self.teclado` nasce no meio do `__init__` e some se ligar o teclado falhar: a guarda roda mesmo assim (e nada cancela)."""
+    metodo = _metodo(_janela(), "MainWindow", "_cancelar_comando_novo")
+    assert metodo is not None, "MainWindow não tem `_cancelar_comando_novo`"
+    assert metodo.returns is not None and ast.unparse(metodo.returns) == "bool", "`_cancelar_comando_novo` devolve bool (o desfazer/refazer decide por ele)"
+    corpo = ast.unparse(metodo)
+    assert 'getattr(self, "teclado", None)' in corpo.replace("'", '"'), "a guarda tem de ler `self.teclado` com `getattr(..., None)`: ele pode não existir"
+    assert any(nome.endswith(".cancelar_o_novo") for nome in _chamadas(metodo)), "a guarda não chama `teclado.cancelar_o_novo()`"
+
+
+def test_o_teclado_da_janela_cancela_pela_ligacao_e_leva_a_termo_as_remocoes_adiadas():                                     # A8
+    fonte = TECLADO_UI.read_text(encoding="utf-8")
+    cancelar = _metodo(fonte, "TecladoDaJanela", "cancelar_o_novo")
+    assert cancelar is not None, "TecladoDaJanela não tem `cancelar_o_novo`"
+    assert {"self._ligacao.cancelar_o_novo", "self._tirar_os_adiados"} <= _chamadas(cancelar), "`cancelar_o_novo` tem de cancelar pela ligação E levar a termo as remoções adiadas"
+    assert "_seguro(False)" in _decoradores(cancelar), "a guarda roda dentro de gravar/desfazer da janela: um erro do teclado não pode escapar para lá (devolve False)"
+    assert cancelar.returns is not None and ast.unparse(cancelar.returns) == "bool"
+
+
+def test_a_remocao_adiada_fica_registrada_e_a_que_ja_foi_tirada_nao_tira_de_novo():                                         # A4, A8
+    """A remoção que o Qt não deixou fazer (dentro do aviso de seleção/foco) espera o laço de eventos; até lá o provisório ainda está no mapa e ninguém, a não
+    ser a janela, sabe. Por isso ela a registra: quem vai gravar ou trocar de mapa a leva a termo antes. A ficha do registro (um número que não se repete)
+    evita que o adiamento esquecido tire, depois, o provisório de uma criação NOVA que reaproveitou o mesmo id."""
+    fonte = TECLADO_UI.read_text(encoding="utf-8")
+    iniciar = _metodo(fonte, "TecladoDaJanela", "__init__")
+    atribuicoes = {_nome_pontuado(alvo) for no in ast.walk(iniciar) if isinstance(no, (ast.Assign, ast.AnnAssign))
+                   for alvo in (no.targets if isinstance(no, ast.Assign) else [no.target])}
+    assert {"self._adiados", "self._proximo_adiado"} <= atribuicoes, "o `__init__` não cria o registro das remoções adiadas"
+    remover = _metodo(fonte, "TecladoDaJanela", "remover_novo")
+    guardados = [ast.unparse(alvo) for no in ast.walk(remover) if isinstance(no, ast.Assign) for alvo in no.targets if isinstance(alvo, ast.Subscript)]
+    assert any(item.startswith("self._adiados[") for item in guardados), "`remover_novo` não registra a remoção adiada em `self._adiados[...]`"
+    assert any(_nome_da_chamada(no) == "partial" and ast.unparse(no.args[0]) == "self._tirar_o_adiado" for no in ast.walk(remover) if isinstance(no, ast.Call) and no.args), (
+        "o adiamento tem de chamar `_tirar_o_adiado` (que confere o registro), não `_tirar_o_provisorio` direto")
+    adiado = _metodo(fonte, "TecladoDaJanela", "_tirar_o_adiado")
+    assert adiado is not None and {"self._adiados.pop", "self._tirar_o_provisorio"} <= _chamadas(adiado), "`_tirar_o_adiado` não tira do registro e depois remove"
+    assert "_seguro()" in _decoradores(adiado), "`_tirar_o_adiado` roda pelo timer do Qt: nenhuma exceção sai dele"
+    todos = _metodo(fonte, "TecladoDaJanela", "_tirar_os_adiados")
+    assert todos is not None and "self._tirar_o_provisorio" in _chamadas(todos), "`_tirar_os_adiados` não remove os registrados"
+    assert "self._adiados" in {_nome_pontuado(alvo) for no in ast.walk(todos) if isinstance(no, ast.Assign) for alvo in _alvos_planos(no)}, (
+        "`_tirar_os_adiados` tem de ZERAR o registro (o adiamento esquecido, ao rodar, não acha ficha e não faz nada)")
+
+
+def test_o_filtro_da_tabela_retem_as_combinacoes_com_a_criacao_no_ar():                                                     # A8
+    """Ctrl+V colaria ao lado do provisório, Ctrl+X o recortaria: a tabela não pode ver Ctrl/Alt + tecla com a criação no ar. Só as da TABELA (o editor de
+    texto em linha cola e recorta o próprio texto) e antes de a ligação ser consultada."""
+    metodo = _metodo(TECLADO_UI.read_text(encoding="utf-8"), "TecladoDaJanela", "_tecla_apertada")
+    assert metodo is not None
+    assert _retem_combinacoes_da_tabela(metodo), "`_tecla_apertada` não tem `if na_tabela and self._ligacao.reter_combinacao(tecla): return True` antes de `tecla_pressionada`"
+
+
+def test_a_ligacao_oferece_as_perguntas_do_a8_e_cancelar_passa_pelo_guardado():                                             # A8
+    fonte = LIGACAO.read_text(encoding="utf-8")
+    metodos = _metodos(fonte, "LigacaoDoTeclado")
+    assert {"criando_novo", "cancelar_o_novo", "reter_combinacao"} <= metodos, f"a ligação não tem as três do A8: {sorted(metodos)}"
+    assert not {"criando_novo", "cancelar_o_novo", "reter_combinacao"} & _metodos(fonte, "Porta"), "são da LIGAÇÃO (o que a janela chama), não da Porta (o que a ligação chama)"
+    cancelar = _metodo(fonte, "LigacaoDoTeclado", "cancelar_o_novo")
+    assert "self._guardado" in _chamadas(cancelar), "`cancelar_o_novo` tem de passar por `_guardado` (T3-13: nenhuma exceção escapa para a janela)"
+    assert "self.criando_novo" in _chamadas(cancelar), "`cancelar_o_novo` sem criação no ar não pode fazer nada"
+    reter = _metodo(fonte, "LigacaoDoTeclado", "reter_combinacao")
+    assert "self.criando_novo" in _chamadas(reter), "`reter_combinacao` só retém com a criação no ar"

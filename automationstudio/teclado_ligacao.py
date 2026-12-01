@@ -18,7 +18,8 @@ mudou, o foco que saiu) e ela:
 O que a janela de verdade chama, e só isto: do filtro de eventos, `tecla_pressionada(tecla, repeticao)` e `tecla_solta(nome)`; do relógio,
 `tique()`; da janela do programa, `aplicativo_resolvido(valor)`; da tabela, `selecao_mudou()`, `perdeu_foco()` e `ganhou_foco()`; de tudo o mais
 que invalide a edição (a janela desativada, o mapa trocado), `descartar()`. E o que ela pergunta: `editando()` (o Esc do aplicativo cede enquanto
-houver edição) e `capturando()` (só a captura distingue o teclado numérico).
+houver edição) e `capturando()` (só a captura distingue o teclado numérico). Com o comando novo (T3b, emenda A8) ela também pergunta `criando_novo()`, pede
+`cancelar_o_novo()` antes de gravar o mapa, guardá-lo no histórico, desfazer/refazer ou trocá-lo, e consulta `reter_combinacao(tecla)` no filtro da tabela.
 
 As regras sobre quais teclas a ligação consome:
 
@@ -58,12 +59,13 @@ MENSAGEM_DO_ERRO = "Algo deu errado na edição pelo teclado; nada foi gravado."
 MENSAGEM_DO_ERRO_GRAVADO = "Algo deu errado na edição pelo teclado, mas a mudança foi gravada: confira (Ctrl+Z desfaz)."
 _NADA_GRAVADO = "Nada foi gravado."
 TECLA_DO_NOVO = "INSERT"                      # a `chave_da_tecla` que abre o seletor: o Insert SOZINHO (T3b-1)
-ROTULO_DO_NOVO = "Adicionar comando"          # o passo do histórico do comando novo: o mesmo da barra lateral
+ROTULO_DO_NOVO = "Adicionar comando"          # o passo do histórico do comando novo (a barra lateral grava "Alteração"; o teclado dá nome ao passo de propósito: T3b-4)
 MENSAGEM_DO_CANCELAMENTO = "Cancelado: nenhum comando foi criado."
 MENSAGEM_DA_BARRA = "Barra lateral aberta para um comando novo."
 _NADA_CRIADO = "Nada foi criado."
 
 _NAVEGACAO = frozenset(TECLAS_DO_ESTADO[Estado.NAVEGANDO])
+_DESFAZER_E_REFAZER = frozenset({"Z", "Y"})  # com Ctrl, a tabela e a janela os tratam como desfazer e refazer: seguem, para a janela cancelar a criação (A8)
 _AJUSTES = frozenset({Estado.TEMPO, Estado.ESPERA})  # os estados em que o relógio roda
 
 # Os rótulos do histórico (T3-14) e a frase de cada gravação de tecla, botão e programa: quem os distingue é o ESTADO de onde a gravação veio.
@@ -156,6 +158,23 @@ class LigacaoDoTeclado:
         """O estado é a captura de tecla? É quando o teclado numérico tem nomes próprios (NUM5, NUMENTER...)."""
         return self._controlador.estado == Estado.TECLA
 
+    def criando_novo(self) -> bool:
+        """Há um comando novo sendo criado? O seletor de tipo aberto, o comando novo em edição (o provisório está no mapa, desativado) ou o Qt nos chamando de
+        volta de dentro de `criar_novo`. É o que a janela pergunta antes de gravar, guardar no histórico ou trocar de mapa (A8). Uma edição comum, de um
+        comando que já existe, não conta: ela não põe nada no mapa."""
+        return bool(self._seletor.aberto or self._novo or self._criando)
+
+    def reter_combinacao(self, tecla: Tecla) -> bool:
+        """O filtro da tabela deve RETER esta tecla com Ctrl e/ou Alt? Sim, enquanto há um comando novo no ar: Ctrl+V colaria os comandos da área de
+        transferência ao lado do provisório e Ctrl+X o recortaria. Ctrl+Z e Ctrl+Y não: quem os trata é a janela (`_undo_map`, `_redo_map`), que cancela a
+        criação em vez de mexer no histórico, e o filtro tem de deixá-los chegar lá (o Ctrl+Z do atalho do Qt nem passa pelo filtro, mas com o desfazer sem
+        nada para desfazer a ação está desativada e a tecla vem à tabela). Só responde: as teclas comuns são da `tecla_pressionada`."""
+        if not (tecla.ctrl or tecla.alt):
+            return False
+        if tecla.ctrl and tecla.nome.upper() in _DESFAZER_E_REFAZER:
+            return False
+        return self.criando_novo()
+
     # ---- o que a janela conta --------------------------------------------------------------------------------------------
     def tecla_pressionada(self, tecla: Tecla, repeticao: bool = False) -> bool:
         """Uma tecla foi apertada. Devolve se a janela deve RETÊ-LA (verdadeiro) ou deixá-la seguir para o Qt (falso)."""
@@ -187,6 +206,16 @@ class LigacaoDoTeclado:
     def descartar(self) -> None:
         """O que estava em edição já não vale (T3-8): a janela foi desativada, o mapa mudou por baixo, o editor perdeu o foco..."""
         self._guardado(self._descartando)
+
+    def cancelar_o_novo(self) -> bool:
+        """A janela vai gravar o mapa, guardar uma foto dele no histórico (desfazer e refazer incluídos) ou trocá-lo: o comando novo que ainda está no ar não
+        pode ir junto, porque o provisório mora, desativado, no mapa ao vivo (A8). Cancela a criação como o Esc: o seletor fecha ou o provisório sai (mapa e
+        seleção como antes), a dica da navegação volta e a frase diz que nenhum comando foi criado. Devolve se havia criação no ar; sem ela não faz nada
+        (a edição comum de um comando que já existe segue). Chamada de dentro da confirmação, é um nada: ali o comando já é de verdade."""
+        if not self.criando_novo():
+            return False
+        self._guardado(self._cancelando_o_novo)
+        return True
 
     def selecao_mudou(self) -> None:
         """A seleção da tabela mudou (inclui o `refresh` de um desfazer e a linha do tempo selecionando): descarta."""
@@ -270,6 +299,17 @@ class LigacaoDoTeclado:
         if resposta.efeitos:
             self._geracao += 1  # havia uma edição: se este descarte veio no meio dos efeitos de outra chamada, o resto deles já não vale
         return self._entregar(resposta)
+
+    def _cancelando_o_novo(self) -> bool:
+        """O trabalho de `cancelar_o_novo`: o descarte de sempre, mais a frase com o seletor aberto. O descarte que vem do Qt fecha o seletor em silêncio
+        (T3b-9: o dono mudou de linha, de foco...), mas aqui a janela cancelou o que o dono estava fazendo por causa de um Ctrl+Z, de um salvar...: ele
+        merece ouvir, como no Esc, que nenhum comando foi criado. Com o comando novo em edição a frase já vem do `Cancelar` do controlador."""
+        no_seletor = self._seletor.aberto
+        consumida = self._descartando()
+        if no_seletor:
+            self._pendente = MENSAGEM_DO_CANCELAMENTO
+            self._mostrar_pendente()
+        return consumida
 
     def _executar(self, efeitos: tuple) -> None:
         geracao = self._geracao

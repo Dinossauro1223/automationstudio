@@ -402,10 +402,15 @@ def test_atributo_que_nenhuma_classe_define_e_detectado_nos_testes_de_janela():
 def test_os_testes_de_janela_so_usam_nomes_que_existem_no_codigo():
     definidos = sc.names_defined_by_classes(_fontes())
     herdados = frozenset({"windowTitle", "show", "close", "isVisible", "raise_", "activateWindow", "isActiveWindow", "findChild"})  # métodos da própria QMainWindow/QWidget
+    # O que a janela principal pendura de fora no painel da barra lateral (`editor._command_index = index`): nenhuma classe o
+    # declara, então a checagem não o veria. Só este nome é liberado, e o guarda abaixo falha se a janela deixar de carimbá-lo.
+    carimbados = frozenset({"_command_index"})
+    assert all(re.search(rf"\.{nome}\s*=", _fontes()["main_window"]) for nome in carimbados), "a janela não carimba mais o atributo liberado"
     achados = {}
     for caminho, fonte in _fontes_de_teste().items():
-        if caminho.endswith(("tests/gui/test_main_window_smoke.py", "tests/gui/test_ativacao_janela.py", "tests/gui/test_teclado_janela.py")):
-            achados[caminho] = sc.unknown_attributes_on(fonte, {"janela", "painel"}, definidos, herdados)
+        if caminho.endswith(("tests/gui/test_main_window_smoke.py", "tests/gui/test_ativacao_janela.py", "tests/gui/test_teclado_janela.py",
+                             "tests/gui/test_teclado_inserir_janela.py", "tests/gui/test_teclado_inserir_ponta_a_ponta.py")):
+            achados[caminho] = sc.unknown_attributes_on(fonte, {"janela", "painel"}, definidos, herdados | carimbados)
     assert achados and all(v == [] for v in achados.values()), achados
 
 

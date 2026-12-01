@@ -12,8 +12,9 @@ janela e sem foco que mudar: "Comando novo (será o #N):  T tecla  ·  M mouse (
 - o B fecha e pede a barra lateral (`PedirBarraLateral`): mover o mouse, rolar e esperar precisam de posição, direção ou condição;
 - o Esc sozinho fecha e diz que foi o dono quem desistiu (`FecharSeletor(por_esc=True)`); o `descartar` fecha em silêncio (a seleção mudou, o
   foco saiu, a janela foi desativada: T3b-9) e diz o mesmo com `por_esc=False`;
-- Ctrl e Alt voltam inteiros para a janela (Ctrl+Z desfaz mesmo com o seletor aberto) e um modificador sozinho (Shift, Caps Lock...) também: é o
-  primeiro toque de uma letra maiúscula ou de um atalho, e não uma tecla errada;
+- Ctrl e Alt voltam inteiros para a janela (o Ctrl+Z, com o seletor aberto, só o cancela: o desfazer da janela cancela a criação em andamento em vez de
+  desfazer um passo do histórico, emenda A8) e um modificador sozinho (Shift, Caps Lock...) também: é o primeiro toque de uma letra maiúscula ou de um
+  atalho, e não uma tecla errada;
 - QUALQUER outra tecla é consumida e a frase volta com o aviso "Essa tecla não escolhe um tipo." na frente, e o seletor continua aberto. Consumir
   também as setas, o Tab e o Enter é de propósito: se seguissem para a tabela, a linha atual mudaria com o seletor aberto.
 
