@@ -2737,6 +2737,54 @@ def test_reter_combinacao_nao_muda_o_efeito_de_tecla_pressionada_nas_combinacoes
         assert ligacao.criando_novo() is True
 
 
+# ---- LIMITE CONHECIDO (emenda A8c): o toque do Ctrl (ou do Alt) sozinho, que antecede a letra de uma combinação, é uma PROPOSTA na captura de uma tecla
+@pytest.mark.parametrize("modificador, combinacao", [("CTRL", Tecla("V", "v", ctrl=True)), ("ALT", Tecla("Z", "z", alt=True))], ids=["ctrl", "alt"])
+def test_limite_conhecido_o_modificador_sozinho_e_proposto_na_captura_e_o_da_combinacao_seguinte_o_confirma(modificador, combinacao, sem_erro_do_teclado):
+    """Este teste DESCREVE o que acontece, não o que seria o ideal (ficha, emenda A8c). O teclado de verdade manda o toque do Ctrl sozinho antes da letra de uma
+    combinação (o `Tecla` do próprio Ctrl vem com `ctrl=False`: teclado_teclas.py), e a captura de uma tecla propõe o Ctrl como a tecla do comando (T2: Ctrl, Alt e
+    Shift são teclas válidas de um comando). Com a criação no ar a letra com Ctrl é retida (A8) e nem chega à ligação, mas a proposta fica; a SEGUNDA combinação,
+    em seguida, começa por outro toque do Ctrl, que é "a mesma tecla de novo" e CONFIRMA o comando CTRL, e a letra, sem criação no ar, deixa de ser retida. Nada se
+    perde (um passo no histórico que o Ctrl+Z desfaz; os outros comandos não são tocados). Uma mudança que reconheça o Ctrl de uma combinação tem de mexer aqui."""
+    ligacao, porta, _ = _nova(selecionadas=(0,))
+    antes = _foto_do_mapa(porta)
+    _digitar(ligacao, INSERT, LETRA["T"])   # a criação de uma tecla no ar, o provisório no mapa
+    porta.esquecer()
+    sozinho = Tecla(modificador)
+    assert _apertar(ligacao, sozinho) is True, "a 1ª combinação: o modificador sozinho é uma tecla da captura"
+    assert porta.chamadas == [("propor_tecla", modificador), ("bip",), ("dica", dica_do_estado(Estado.TECLA, proposta=modificador, novo=True), 0.0)]
+    assert ligacao.reter_combinacao(combinacao) is True and ligacao.criando_novo() is True, "a letra com o modificador é retida: não chega nem à ligação"
+    porta.esquecer()
+    assert _apertar(ligacao, sozinho) is True, "a 2ª combinação: o modificador sozinho de novo é a mesma tecla de novo"
+    assert porta.chamadas == [("aplicar_alvo", 1, modificador, ROTULO_NOVO), ("desmarcar",), ("confirmar_novo", ROTULO_NOVO), ("dica", DICA_NAVEGANDO, 0.0),
+                              ("dica", _criado(2, f"tecla {modificador}"), 6.0), ("suspender_atalhos", False)]
+    assert ligacao.criando_novo() is False and ligacao.editando() is False
+    assert ligacao.reter_combinacao(combinacao) is False, "sem criação no ar a letra com o modificador vai para a tabela, como sempre"
+    comando = porta.mapa.commands[1]
+    assert (comando.type, comando.target, comando.enabled) == (K, modificador, True) and porta.emissoes == [ROTULO_NOVO]
+    assert porta.mapa.validate() == [], "o comando CTRL/ALT é válido no modelo: o limite não produz mapa inválido"
+    assert [c.to_dict() for c in porta.mapa.commands if c.id != comando.id] == antes, "os outros comandos não foram tocados"
+
+
+def test_limite_conhecido_o_mesmo_vale_na_edicao_da_tecla_de_um_comando_que_ja_existe_desde_o_t3a(sem_erro_do_teclado):
+    """O limite acima NÃO nasceu na criação pelo Insert: é da captura de uma tecla desde o T2/T3a, e a camada 7 só o viu ao usar o Qt de verdade com combinações.
+    Editando a tecla de um comando que já existe, o Ctrl+C é entregue à janela (copia), mas o toque do Ctrl sozinho que o antecedeu ficou como proposta, e o Ctrl
+    seguinte, "a mesma tecla de novo", troca a tecla do comando (aqui, de E para CTRL). É UM passo do histórico ("Editar tecla") que o Ctrl+Z desfaz. Registrado para
+    que a correção, quando o dono decidir (candidata ao T4), mude este teste e o de cima de propósito."""
+    ligacao, porta, _ = _nova(selecionadas=(0,))
+    original = porta.mapa.commands[0].target
+    assert original == "E" and porta.mapa.commands[0].type == K
+    _digitar(ligacao, ENTER)
+    assert ligacao._controlador.estado == Estado.TECLA
+    porta.esquecer()
+    assert _apertar(ligacao, Tecla("CTRL")) is True, "o 1º toque do Ctrl: uma proposta"
+    assert [chamada[0] for chamada in porta.chamadas] == ["propor_tecla", "bip", "dica"]
+    assert _apertar(ligacao, Tecla("C", "c", ctrl=True)) is False, "o Ctrl+C é da janela, como sempre"
+    porta.esquecer()
+    assert _apertar(ligacao, Tecla("CTRL")) is True, "o toque do Ctrl da combinação seguinte confirma a proposta que ficou"
+    assert porta.chamadas[0] == ("aplicar_alvo", 0, "CTRL", "Editar tecla")
+    assert porta.mapa.commands[0].target == "CTRL" and ligacao._controlador.estado == Estado.NAVEGANDO
+
+
 # ---------------------------------------------------------------------------------------------- a varredura
 TECLAS_DA_VARREDURA = [INSERT, INSERT, INSERT, LETRA["T"], LETRA["M"], LETRA["E"], LETRA["A"], LETRA["B"], TECLA_Q, Tecla("Z", "z"),
                        ENTER, ENTER, ESC, ESC, ESQ, DIR, CIMA, BAIXO, APOSTROFO, F2, SHIFT_ENTER, Tecla("TAB"), Tecla("SHIFT"),

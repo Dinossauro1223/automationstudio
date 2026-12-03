@@ -14,7 +14,8 @@ mudança de seleção, o clique REAL do mouse e a perda do foco cancelam sem dei
 selecionada a linha clicada e não a vizinha; que o `B` abre a barra lateral no lugar do botão ＋; que o `Ctrl+,` abre as configurações; que o ▶ no meio da criação
 não executa o provisório; que o comando novo do teclado e o da barra lateral, na janela de verdade, saem iguais (inclusive o início) com os padrões do núcleo
 trocados; e que o Ctrl+Z, o Ctrl+Y, o salvar, a edição na linha do tempo e a troca de mapa no meio da criação a CANCELAM em vez de levar o provisório para o
-histórico, o arquivo ou o outro mapa (A8).
+histórico, o arquivo ou o outro mapa, e que o Ctrl+V e o Ctrl+X, com a criação no ar, são retidos (e agem como sempre sem ela) (A8). Um teste descreve, sem corrigir, o
+limite conhecido A8c: o toque do Ctrl sozinho que antecede a letra de uma combinação é proposto como a tecla CTRL na captura, e o de uma segunda combinação o confirma.
 
 O que NENHUM teste daqui prova, porque exige o Windows de verdade (está na conferência da rodada, md/ENTREGA_TECLADO_T3B_25_9.md): o som do bip; a aparência da linha
 provisória e da marca; a sensação de criar vários comandos em sequência; se abrir a barra lateral ou as configurações tira o foco da lista (os testes aceitam os
@@ -883,9 +884,16 @@ def test_ctrl_y_no_meio_da_criacao_cancela_so_a_criacao_e_o_refazer_continua_la(
     assert janela._current_map.commands[0].target == "G" and len(janela._current_map.commands) == len(antes["mapa"]), "o Ctrl+Y seguinte refaz o passo, sem comando fantasma"
 
 
-def test_colar_no_meio_da_criacao_e_retido_e_sem_criacao_cola_como_sempre(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
-    """A8: o Ctrl+V colaria os comandos copiados AO LADO do provisório, e o Ctrl+X recortaria o provisório. Com criação no ar a tabela não recebe essas teclas. O
-    contraponto prova que a retenção é da criação: sem ela, o mesmo Ctrl+V cola."""
+COMBINACOES_DA_TABELA = {"Ctrl+V": Qt.Key_V, "Ctrl+X": Qt.Key_X}
+
+
+@pytest.mark.parametrize("combinacao", ["Ctrl+V", "Ctrl+X"], ids=["ctrl-v", "ctrl-x"])
+def test_colar_e_recortar_no_meio_da_criacao_sao_retidos_e_o_esc_deixa_tudo_como_estava(combinacao, sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
+    """A8: o Ctrl+V colaria os comandos copiados AO LADO do provisório, e o Ctrl+X recortaria o provisório. Com criação no ar a tabela não recebe essas teclas.
+
+    Cada combinação parte de uma criação NOVA (Insert, T) e não de uma depois da outra: o primeiro toque do Ctrl de uma combinação é uma tecla que a captura
+    PROPÕE ("CTRL"), e o Ctrl de uma segunda combinação em seguida a confirmaria (limite conhecido, A8c: o teste `test_limite_conhecido_...`, dois abaixo). O
+    contraponto, sem criação no ar, é o teste seguinte."""
     janela, _relogio, _bips = _preparar(abrir_janela, legacy_maps, tmp_path, monkeypatch, "Click")
     _focar(janela, 1)
     janela.command_table._copy_selected()   # a área de transferência da tabela: o comando da linha 1
@@ -894,21 +902,63 @@ def test_colar_no_meio_da_criacao_e_retido_e_sem_criacao_cola_como_sempre(sem_er
     emissoes = _espiar(janela)
     _apertar(janela, Qt.Key_Insert)
     _apertar(janela, Qt.Key_T)
-    for nome, tecla in (("Ctrl+V", Qt.Key_V), ("Ctrl+X", Qt.Key_X)):
-        _apertar(janela, tecla, Qt.ControlModifier)
-        processar_eventos(40)
-        assert janela.teclado.editando() and emissoes == [], f"{nome} com a criação no ar não pode mexer na lista: {emissoes} " + _estado(janela)
-        assert len(janela._current_map.commands) == len(antes["mapa"]) + 1 and janela._current_map.commands[NOVA].enabled is False, f"{nome}: " + _estado(janela)
+    _apertar(janela, COMBINACOES_DA_TABELA[combinacao], Qt.ControlModifier)
+    processar_eventos(40)
+    assert janela.teclado.editando() and emissoes == [], f"{combinacao} com a criação no ar não pode mexer na lista: {emissoes} " + _estado(janela)
+    assert len(janela._current_map.commands) == len(antes["mapa"]) + 1 and janela._current_map.commands[NOVA].enabled is False, f"{combinacao}: " + _estado(janela)
     _apertar(janela, Qt.Key_Escape)
     processar_eventos(40)
-    assert _tudo(janela, tmp_path) == antes
-    # o contraponto: sem criação, o Ctrl+V cola o comando copiado depois da linha 3
+    assert not janela.teclado.editando() and _tudo(janela, tmp_path) == antes, _estado(janela)
+    assert emissoes == [], "nem o Ctrl+V/Ctrl+X nem o Esc avisaram o arquivo ou o histórico"
+
+
+@pytest.mark.parametrize("combinacao", ["Ctrl+V", "Ctrl+X"], ids=["ctrl-v", "ctrl-x"])
+def test_sem_criacao_no_ar_o_ctrl_v_cola_e_o_ctrl_x_recorta_como_sempre(combinacao, sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
+    """O contraponto do teste acima: a retenção é da criação. Sem ela, o mesmo Ctrl+V cola o comando copiado depois da linha 3 e o mesmo Ctrl+X recorta a linha
+    selecionada, como sempre (arquivo e histórico recebem UMA alteração)."""
+    janela, _relogio, _bips = _preparar(abrir_janela, legacy_maps, tmp_path, monkeypatch, "Click")
+    assert janela._current_map.confirm_delete_commands is False, "o mapa real não pergunta antes de excluir (senão o Ctrl+X abriria uma janela de confirmação e travaria o teste)"
+    _focar(janela, 1)
+    janela.command_table._copy_selected()
     _focar(janela, LINHA)
-    _apertar(janela, Qt.Key_V, Qt.ControlModifier)
+    antes = _tudo(janela, tmp_path)
+    emissoes = _espiar(janela)
+    _apertar(janela, COMBINACOES_DA_TABELA[combinacao], Qt.ControlModifier)
     processar_eventos(60)
-    assert emissoes == ["Colar comandos"], "sem criação no ar o Ctrl+V cola, como sempre. " + _estado(janela)
-    assert len(janela._current_map.commands) == len(antes["mapa"]) + 1 and all(comando.enabled for comando in janela._current_map.commands)
-    assert len(_gravado(tmp_path, janela._current_map.name).commands) == len(antes["mapa"]) + 1
+    if combinacao == "Ctrl+V":
+        rotulo, quantos = "Colar comandos", len(antes["mapa"]) + 1
+    else:
+        rotulo, quantos = "Excluir comandos", len(antes["mapa"]) - 1
+    assert emissoes == [rotulo], f"sem criação no ar o {combinacao} age na lista, como sempre. " + _estado(janela)
+    assert len(janela._current_map.commands) == quantos and all(comando.enabled for comando in janela._current_map.commands), _estado(janela)
+    assert len(_gravado(tmp_path, janela._current_map.name).commands) == quantos, "e chegou ao arquivo"
+
+
+def test_limite_conhecido_o_ctrl_sozinho_e_proposto_na_captura_e_o_ctrl_da_combinacao_seguinte_o_confirma(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
+    """LIMITE CONHECIDO (A8c), registrado de propósito: este teste descreve o que acontece, não o que seria o ideal.
+
+    O teclado de verdade (e o QtTest) manda o toque do Ctrl SOZINHO antes da letra de uma combinação, e a captura de uma tecla propõe o Ctrl como a tecla do comando
+    (T2: Ctrl, Shift e Alt são teclas válidas de um comando). Com a criação no ar a letra com Ctrl é retida (A8), mas a proposta "CTRL" fica; uma SEGUNDA combinação
+    com Ctrl em seguida começa por outro toque de Ctrl, que é "a mesma tecla de novo" e CONFIRMA o comando CTRL (a letra, sem criação no ar, passa a ir para a
+    tabela: foi o que o Ctrl+V seguido do Ctrl+X mostrou no Actions: o Ctrl+X recortou o comando recém-criado). Nada se perde (o Ctrl+Z desfaz o comando CTRL e os
+    comandos que já existiam não foram tocados), mas o dono pode ver um comando CTRL que não pediu. Uma mudança que reconheça o Ctrl de uma combinação tem de mexer
+    neste teste, de propósito. O limite é da captura de uma tecla desde o T2/T3a (vale também para a tecla de um comando que já existe) e não da criação pelo Insert;
+    o mesmo caso, sem o Qt, e o da tecla de um comando existente estão em tests/unit/test_teclado_ligacao.py."""
+    janela, _relogio, bips = _preparar(abrir_janela, legacy_maps, tmp_path, monkeypatch, "Click")
+    _focar(janela, LINHA)
+    antes_foto, antes = _foto(janela._current_map), _tudo(janela, tmp_path)
+    _apertar(janela, Qt.Key_Insert)
+    _apertar(janela, Qt.Key_T)
+    _apertar(janela, Qt.Key_V, Qt.ControlModifier)   # a 1ª combinação: o Ctrl sozinho vira proposta (e apita), o V com Ctrl é retido
+    processar_eventos(40)
+    assert janela.teclado.editando() and _valor(janela) == "Tecla proposta: CTRL" and len(bips) == 1, _estado(janela)
+    assert len(janela._current_map.commands) == len(antes_foto) + 1 and janela._current_map.commands[NOVA].enabled is False, "o V foi retido: a lista não mudou"
+    _apertar(janela, Qt.Key_Control)                 # o primeiro toque da 2ª combinação: a mesma tecla de novo
+    novo = _conferir_criado(janela, tmp_path, antes_foto, K, f"Comando novo criado no #{NUMERO}: tecla CTRL. Ctrl+Z desfaz.")
+    assert novo.target == "CTRL" and len(bips) == 1, "a confirmação não apita"
+    janela.act_undo.trigger()
+    processar_eventos(60)
+    assert _foto(janela._current_map) == antes_foto and _foto(_gravado(tmp_path, janela._current_map.name)) == antes["arquivo"], "o Ctrl+Z desfaz o comando CTRL"
 
 
 def test_a_tecla_delete_no_botao_do_mouse_do_comando_novo_nao_exclui_o_provisorio(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
@@ -944,7 +994,10 @@ def test_salvar_ou_editar_na_linha_do_tempo_no_meio_da_criacao_a_cancela_e_o_arq
     processar_eventos(60)
     assert not janela.teclado.editando(), "gravar o mapa cancela a criação. " + _estado(janela)
     assert _tudo(janela, tmp_path) == antes, "o provisório não foi para o arquivo nem para o histórico"
-    assert _mensagem(janela) == MENSAGEM_DO_CANCELAMENTO, _estado(janela)
+    # A mensagem que SOBRA na barra de status: o cancelamento escreve "Cancelado: nenhum comando foi criado." e o salvar, logo depois, escreve a confirmação
+    # POR CIMA (as duas vão para a mesma barra, e o salvar é a segunda). A edição na linha do tempo não escreve nada, e o aviso do cancelamento fica.
+    esperada = f"Mapa '{janela._current_map.name}' salvo." if como == "salvar" else MENSAGEM_DO_CANCELAMENTO
+    assert _mensagem(janela) == esperada, _estado(janela)
 
 
 def test_trocar_de_mapa_no_meio_da_criacao_a_cancela_e_o_mapa_que_saiu_nao_leva_o_provisorio(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
