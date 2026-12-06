@@ -1347,6 +1347,10 @@ def catalogo() -> list[Mutante]:
     TKT = "automationstudio/teclado_teclas.py"
     TKN = "automationstudio/teclado_novo.py"
     TKU = "automationstudio/teclado_ui.py"
+    # T4a (25.9): a família TKF, as guias das Configurações pelo teclado (teclado_foco.py, a regra pura, com tests/unit/test_teclado_foco.py). A parte com Qt
+    # (teclado_foco_ui.py: a parada de Tab, o foco que acompanha a guia, a ordem dos campos, o Enter nos botões) NÃO tem defeitos aqui, pelo mesmo motivo do
+    # teclado_ui.py: este verificador usa o dublê de widgets; quem a cobre é tests/gui/test_teclado_foco_janela.py, com o Qt de verdade, no Actions.
+    TKF = "automationstudio/teclado_foco.py"
     # a ligação: que teclas ela consome
     add(_m("TKL01", "teclado", "Ctrl e Alt chegam ao controlador (a ligação não os devolve à janela)", "T3-8: Ctrl+Z desfaz mesmo no meio de uma edição", TKL,
            L("        if tecla.ctrl or tecla.alt:", "            return False", "        identidade"), "        identidade"))
@@ -2082,6 +2086,73 @@ def catalogo() -> list[Mutante]:
            "        return bool(teclado is not None and teclado.cancelar_o_novo())", "        return bool(teclado is not None and teclado.remover_novo())"))
     add(_m("TKJ27", "teclado", "a guarda devolve o contrário do que o teclado diz", "A8: verdadeiro = havia criação no ar", JAN,
            "        return bool(teclado is not None and teclado.cancelar_o_novo())", "        return not bool(teclado is not None and teclado.cancelar_o_novo())"))
+
+    # ---- T4a: as guias das Configurações pelo teclado (teclado_foco.py, tests/unit/test_teclado_foco.py). A faixa de guias é uma parada só de Tab: ← e → andam
+    # para a anterior e a seguinte (sem dar a volta), Home e End vão aos extremos, ↓ entra na página, e só valem sem Ctrl, Shift nem Alt.
+    add(_m("TKF01", "teclado", "← vai para a guia seguinte em vez da anterior", "T4a-6: ← anda para a guia anterior", TKF,
+           "        return TrocarDeGuia(max(atual - 1, 0))", "        return TrocarDeGuia(min(atual + 1, total - 1))"))
+    add(_m("TKF02", "teclado", "→ vai para a guia anterior em vez da seguinte", "T4a-6: → anda para a guia seguinte", TKF,
+           "        return TrocarDeGuia(min(atual + 1, total - 1))", "        return TrocarDeGuia(max(atual - 1, 0))"))
+    add(_m("TKF03", "teclado", "← dá a volta: da primeira guia vai para a última", "T4a-6: ← não dá a volta (a primeira guia fica na primeira)", TKF,
+           "        return TrocarDeGuia(max(atual - 1, 0))", "        return TrocarDeGuia((atual - 1) % total)"))
+    add(_m("TKF04", "teclado", "→ dá a volta: da última guia vai para a primeira", "T4a-6: → não dá a volta (a última guia fica na última)", TKF,
+           "        return TrocarDeGuia(min(atual + 1, total - 1))", "        return TrocarDeGuia((atual + 1) % total)"))
+    add(_m("TKF05", "teclado", "← anda duas guias de uma vez", "T4a-6: ← anda uma guia por toque", TKF,
+           "        return TrocarDeGuia(max(atual - 1, 0))", "        return TrocarDeGuia(max(atual - 2, 0))"))
+    add(_m("TKF06", "teclado", "→ anda duas guias de uma vez", "T4a-6: → anda uma guia por toque", TKF,
+           "        return TrocarDeGuia(min(atual + 1, total - 1))", "        return TrocarDeGuia(min(atual + 2, total - 1))"))
+    add(_m("TKF07", "teclado", "← no extremo não é consumida (a tecla vaza e rola a página)", "T4a-6: no extremo a tecla é consumida e a guia fica onde está", TKF,
+           "        return TrocarDeGuia(max(atual - 1, 0))", "        return TrocarDeGuia(atual - 1) if atual > 0 else None"))
+    add(_m("TKF08", "teclado", "→ no extremo não é consumida (a tecla vaza e rola a página)", "T4a-6: no extremo a tecla é consumida e a guia fica onde está", TKF,
+           "        return TrocarDeGuia(min(atual + 1, total - 1))", "        return TrocarDeGuia(atual + 1) if atual < total - 1 else None"))
+    add(_m("TKF09", "teclado", "Home vai para a segunda guia", "T4a-6: Home vai para a primeira guia", TKF,
+           "        return TrocarDeGuia(0)", "        return TrocarDeGuia(1)"))
+    add(_m("TKF10", "teclado", "Home não sai da guia atual", "T4a-6: Home vai para a primeira guia, de qualquer posição", TKF,
+           "        return TrocarDeGuia(0)", "        return TrocarDeGuia(atual)"))
+    add(_m("TKF11", "teclado", "End vai para a penúltima guia", "T4a-6: End vai para a última guia", TKF,
+           "    return TrocarDeGuia(total - 1)", "    return TrocarDeGuia(total - 2)"))
+    add(_m("TKF12", "teclado", "End passa do fim (o índice é o total de guias)", "T4a-6: o índice nunca sai da faixa", TKF,
+           "    return TrocarDeGuia(total - 1)", "    return TrocarDeGuia(total)"))
+    add(_m("TKF13", "teclado", "End vai para a primeira guia", "T4a-6: End vai para a última guia", TKF,
+           "    return TrocarDeGuia(total - 1)", "    return TrocarDeGuia(0)"))
+    add(_m("TKF14", "teclado", "o ↓ não entra na página (cai no ramo do End e vai para a última guia)", "T4a-6: ↓ entra na página", TKF,
+           L("    if nome == TECLA_ENTRAR:", "        return EntrarNaPagina()", "    atual = min(max(atual, 0), total - 1)"), "    atual = min(max(atual, 0), total - 1)"))
+    add(_m("TKF15", "teclado", "o ↓ não é da faixa (a tecla segue para a janela)", "T4a-6: ↓ entra na página e é consumido", TKF,
+           "        return EntrarNaPagina()", "        return None"))
+    add(_m("TKF16", "teclado", "o ↓ só entra na página quando há mais de uma guia", "T4a-6: ↓ entra na página, com qualquer número de guias", TKF,
+           "    if nome == TECLA_ENTRAR:", "    if nome == TECLA_ENTRAR and total > 1:"))
+    add(_m("TKF17", "teclado", "o Ctrl não é conferido (Ctrl+← e companhia trocam de guia)", "T4a-6: com modificador a tecla não é da faixa", TKF,
+           "    if total <= 0 or tecla.ctrl or tecla.shift or tecla.alt:", "    if total <= 0 or tecla.shift or tecla.alt:"))
+    add(_m("TKF18", "teclado", "o Shift não é conferido (Shift+End e companhia trocam de guia)", "T4a-6: com modificador a tecla não é da faixa", TKF,
+           "    if total <= 0 or tecla.ctrl or tecla.shift or tecla.alt:", "    if total <= 0 or tecla.ctrl or tecla.alt:"))
+    add(_m("TKF19", "teclado", "o Alt não é conferido (Alt+← e companhia trocam de guia)", "T4a-6: com modificador a tecla não é da faixa", TKF,
+           "    if total <= 0 or tecla.ctrl or tecla.shift or tecla.alt:", "    if total <= 0 or tecla.ctrl or tecla.shift:"))
+    add(_m("TKF20", "teclado", "sem guias o total não é conferido (o ↓ entra numa página que não existe)", "T4a-6: sem guias nenhuma tecla age", TKF,
+           "    if total <= 0 or tecla.ctrl or tecla.shift or tecla.alt:", "    if tecla.ctrl or tecla.shift or tecla.alt:"))
+    add(_m("TKF21", "teclado", "com zero guias a tecla ainda age (o limite vira total < 0)", "T4a-6: sem guias (total 0) nenhuma tecla age", TKF,
+           "    if total <= 0 or tecla.ctrl or tecla.shift or tecla.alt:", "    if total < 0 or tecla.ctrl or tecla.shift or tecla.alt:"))
+    add(_m("TKF22", "teclado", "uma posição atual fora da faixa não é corrigida", "T4a-6: a posição atual fora da faixa conta como o extremo mais próximo", TKF,
+           L("    atual = min(max(atual, 0), total - 1)", "    if nome == TECLA_ANTERIOR:"), "    if nome == TECLA_ANTERIOR:"))
+    add(_m("TKF23", "teclado", "uma posição atual além da última não é corrigida", "T4a-6: a posição atual fora da faixa conta como o extremo mais próximo", TKF,
+           "    atual = min(max(atual, 0), total - 1)", "    atual = max(atual, 0)"))
+    add(_m("TKF24", "teclado", "uma posição atual negativa não é corrigida", "T4a-6: a posição atual fora da faixa conta como o extremo mais próximo", TKF,
+           "    atual = min(max(atual, 0), total - 1)", "    atual = min(atual, total - 1)"))
+    add(_m("TKF25", "teclado", "uma tecla que não é da faixa age como o End (a lista de teclas não é conferida)", "T4a-6: só as cinco teclas da faixa agem; as demais seguem para a janela", TKF,
+           L("    if nome not in TECLAS_DA_FAIXA:", "        return None", "    if nome == TECLA_ENTRAR:"), "    if nome == TECLA_ENTRAR:"))
+    add(_m("TKF26", "teclado", "a lista de teclas da faixa perde o Home", "T4a-6: as teclas da faixa são ←, →, Home, End e ↓", TKF,
+           "TECLAS_DA_FAIXA = (TECLA_ANTERIOR, TECLA_SEGUINTE, TECLA_PRIMEIRA, TECLA_ULTIMA, TECLA_ENTRAR)", "TECLAS_DA_FAIXA = (TECLA_ANTERIOR, TECLA_SEGUINTE, TECLA_ULTIMA, TECLA_ENTRAR)"))
+    add(_m("TKF27", "teclado", "a lista de teclas da faixa ganha o ↑ (que cairia no ramo do End)", "T4a-6: as teclas da faixa são ←, →, Home, End e ↓ (o ↑ segue para a janela)", TKF,
+           "TECLAS_DA_FAIXA = (TECLA_ANTERIOR, TECLA_SEGUINTE, TECLA_PRIMEIRA, TECLA_ULTIMA, TECLA_ENTRAR)", "TECLAS_DA_FAIXA = (TECLA_ANTERIOR, TECLA_SEGUINTE, TECLA_PRIMEIRA, TECLA_ULTIMA, TECLA_ENTRAR, \"UP\")"))
+    add(_m("TKF28", "teclado", "a faixa usa o Tab no lugar do ↓ para entrar na página", "T4a-6: ↓ entra na página; o Tab segue a ordem de foco do Qt", TKF,
+           "= \"LEFT\", \"RIGHT\", \"HOME\", \"END\", \"DOWN\"", "= \"LEFT\", \"RIGHT\", \"HOME\", \"END\", \"TAB\""))
+    add(_m("TKF29", "teclado", "a faixa usa Page Up e Page Down no lugar das setas ← e →", "T4a-6: ← e → andam entre as guias", TKF,
+           "= \"LEFT\", \"RIGHT\", \"HOME\", \"END\", \"DOWN\"", "= \"PAGEUP\", \"PAGEDOWN\", \"HOME\", \"END\", \"DOWN\""))
+    add(_m("TKF30", "teclado", "a troca de guia deixa de ser um valor imutável", "T4a-6: o resultado é um valor imutável e comparável", TKF,
+           L("@dataclasses.dataclass(frozen=True)", "class TrocarDeGuia:"), L("@dataclasses.dataclass", "class TrocarDeGuia:")))
+    add(_m("TKF31", "teclado", "a entrada na página deixa de ser um valor imutável (e deixa de caber num conjunto)", "T4a-6: o resultado é um valor imutável e comparável", TKF,
+           L("@dataclasses.dataclass(frozen=True)", "class EntrarNaPagina:"), L("@dataclasses.dataclass", "class EntrarNaPagina:")))
+    add(_m("TKF32", "teclado", "o módulo passa a importar o Qt (a regra deixa de rodar sem o PySide6)", "T4a-9: a regra pura não depende do Qt", TKF,
+           "import dataclasses\n", "import dataclasses\n\nfrom PySide6 import QtCore  # noqa: F401\n"))
 
     # ---- as regras ligadas à ativação (ativacao.py, ativacao_ui.py) e à janela (main_window.py, protegida pelo teste estático)
     add(_m("ATV63", "ativacao", "a tecla que o mapa JÁ TEM passa a ser recusada se for reservada (mapas antigos deixariam de salvar)",
