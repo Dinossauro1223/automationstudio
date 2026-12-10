@@ -8,9 +8,11 @@ implementação e sem poder rodar o Qt no ambiente de desenvolvimento (roda no A
 real (quem tem o foco, o caminho que o Tab fez, a política de foco de cada botão). NÃO roda com os dublês: cada teste é pulado pela fixture `gui_real`.
 
 Dois tipos de teste, de propósito. Os VERMELHOS (a maioria) descrevem o comportamento novo e falham com o código de hoje. Os de CONTROLE (o docstring diz "Controle") já
-passam hoje e ficam aí para a implementação não os quebrar: o clique do mouse num botão da barra não tira o foco da lista; o Espaço aciona o botão em foco; o Tab dentro
-do editor de uma célula continua confirmando e andando; o Enter não age em campo de texto nem em caixa de marcar; a janela de fora segue as regras dela; o Tab da barra de
-comando chega a Cancelar e a Adicionar; e fechar uma barra lateral não rouba o foco que está fora dela.
+passam hoje e ficam aí para a implementação não os quebrar: o Espaço aciona o botão em foco; o Tab dentro do editor de uma célula continua confirmando e andando; o Enter
+não age em campo de texto nem em caixa de marcar; a janela de fora segue as regras dela; o Enter no "Salvar configurações" (o Qt já o aciona, UMA vez: o filtro do Enter
+não pode dobrar); o clique do mouse numa guia lhe dá o foco; o Tab da barra de comando chega a Cancelar e a Adicionar e segue a ordem em que os campos aparecem; o
+Shift+Tab sai do campo de texto da barra de comando; e fechar uma barra lateral não rouba o foco que está fora dela. (A rodada vermelha de 2026-12-10, no Linux e no
+Windows do Actions, confirmou: dos 68 testes que o arquivo tinha então, 55 falharam e estes 13 passaram; a ficha, seção 10, registra o que cada um mostrou.)
 
 O que SÓ estes testes provam: que os 15 botões da barra do alto são parada de Tab (e as áreas roláveis não), na ordem em que aparecem, e que a barra rola até o botão que
 recebe o foco; que o Enter aciona UMA vez o botão em foco (o da barra, os da janela e os dos rodapés das barras laterais) e só sem modificador e sem repetição; que o Tab e o
@@ -27,7 +29,13 @@ mandam); o Enter do teclado numérico em todos os teclados (aqui, `Key_Enter` co
 Duas coisas que NÃO fazem parte da conferência e que o arquivo diz onde aparecem: o "Salvar configurações" vai pelo caminho de verdade (o botão do rodapé, o sinal `saved`,
 a mensagem e o fechamento), mas com o `apply()` do painel trocado por um vazio (`_nao_gravar_as_configuracoes`: o que ele grava não é assunto de foco e nenhum teste o
 percorre ainda); e duas DESCOBERTAS que a ficha não previa, achadas ao ler o código para escrever estes testes: o campo "Texto:" da barra de comando (um `QTextEdit`)
-prende o Tab, e a ordem do Tab da barra de comando depende da ordem de criação dos campos.
+prende o Tab para a frente (o Tab digita uma tabulação), e a ordem do Tab da barra de comando depende da ordem de criação dos campos (a rodada mostrou que hoje ela já
+vai de cima para baixo; o teste ficou como vigia).
+
+Um fato do ambiente que os testes contornam sem esconder: na rodada do Actions a barra do alto mostrou só 8 dos botões ativos (os de "Mostrar teclado" e "Mostrar mouse"
+ficaram escondidos pelo `QToolBar`, que manda para o menu "»" o que não cabe na largura que tem; nada no código define essa largura, a função `size_toolbar` de
+`_build_toolbar` nunca é chamada). Por isso a ordem do Tab da barra é medida sobre os botões que estão ATIVOS E À VISTA (`_ativos_em_ordem_visual`), sem supor quais são, e o
+caso "botão marcado" das fotos alarga a barra antes de fotografar (`_garantir_a_vista`).
 
 Marcador `isolado`: cada teste deste arquivo roda num PROCESSO PRÓPRIO, com tempo limite (ver test_main_window_smoke.py).
 """
@@ -345,17 +353,31 @@ def _enviar_enter_repetido(widget) -> None:
 
 
 # ================================================================================================ A. a barra do alto
-def test_os_15_botoes_da_barra_sao_paradas_de_tab_e_as_areas_rolaveis_ficam_sem_foco(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
-    """H1 e H2. Hoje os botões da barra nascem sem foco (o `QToolBar` os cria assim) e as áreas roláveis, com foco forte: o Tab para nelas sem ter o que fazer com o foco.
-    T4a-2: os 15 viram TabFocus (o Tab chega, e o clique do mouse continua sem roubar o foco da lista: ver o teste de controle abaixo) e as duas áreas, NoFocus."""
+def test_os_15_botoes_da_barra_do_alto_sao_paradas_de_tab(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
+    """H1 (confirmada na rodada vermelha: os 15 nascem NoFocus). O `QToolBar` cria cada botão sem foco; T4a-2 os faz TabFocus (o Tab chega, e o clique do mouse não rouba
+    o foco da lista: ver o teste do clique)."""
     janela = _preparar(abrir_janela, legacy_maps, tmp_path, monkeypatch)
     botoes = _botoes_da_barra(janela)
     assert len(botoes) == 15, f"a barra do alto tem 15 botões (e 2 separadores); achei {len(botoes)}: " + ", ".join(_quem(b) for b in botoes)
     sem_tab = {_quem(b): _politica(b) for b in botoes if _politica(b) != "TabFocus"}
     assert not sem_tab, f"botões da barra que NÃO são parada de Tab (botão: política de foco de hoje): {sem_tab}"
+
+
+def test_as_areas_rolaveis_da_janela_principal_ficam_sem_foco(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
+    """H2. Um `QScrollArea` nasce com foco forte: a faixa da barra do alto e a do painel lateral seriam paradas de Tab vazias, e (visto na rodada vermelha) o clique num
+    botão da barra, que não aceita foco, SOBE até a área rolável e lhe dá o foco, tirando-o da lista. T4a-3: as duas ficam NoFocus."""
+    janela = _preparar(abrir_janela, legacy_maps, tmp_path, monkeypatch)
     areas = (("barra do alto", janela.toolbar_scroll), ("painel lateral", janela.command_sidebar_scroll))
     com_foco = {nome: _politica(area) for nome, area in areas if _politica(area) != "NoFocus"}
     assert not com_foco, f"áreas roláveis que seguram o Tab sem ter o que fazer com o foco (área: política de hoje): {com_foco}"
+
+
+def test_a_faixa_de_guias_das_configuracoes_fica_sem_foco(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
+    """H2, a terceira área: a `DragScrollArea` que rola a faixa das guias das Configurações (T4a-3)."""
+    janela = _preparar(abrir_janela, legacy_maps, tmp_path, monkeypatch)
+    painel = _abrir_as_configuracoes(janela)
+    area = _faixa(painel)._bar_scroll
+    assert _politica(area) == "NoFocus", f"a área rolável da faixa de guias segura o Tab sem ter o que fazer com o foco (política de hoje: {_politica(area)})"
 
 
 def test_o_tab_percorre_a_barra_do_alto_na_ordem_visual(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
@@ -436,8 +458,9 @@ def test_o_tab_dentro_da_barra_estreita_traz_cada_botao_para_a_vista(sentido, se
 
 
 def test_o_clique_do_mouse_nos_botoes_da_barra_nao_tira_o_foco_da_lista(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
-    """Controle (T4a-2). Com TabFocus (e não StrongFocus) o clique do mouse num botão da barra NÃO lhe dá o foco: quem edita a lista continua nela depois de clicar em
-    "💾 Salvar", como sempre foi. Se a implementação usasse StrongFocus, este teste cairia."""
+    """T4a-2 e T4a-3. Descoberta da rodada vermelha: HOJE o clique do mouse num botão da barra TIRA o foco da lista (o botão não aceita foco, o Qt sobe até o primeiro pai
+    que aceita e dá o foco à área rolável da barra, que é StrongFocus): quem edita a lista e clica em "💾 Salvar" precisa clicar na lista de novo. Com os botões TabFocus
+    (o clique não lhes dá foco) e a área NoFocus, o foco fica onde estava. Se a implementação usasse StrongFocus nos botões, este teste cairia do mesmo jeito."""
     janela = _preparar(abrir_janela, legacy_maps, tmp_path, monkeypatch)
     tabela = _focar_a_lista(janela)
     botao = _botao_da_barra(janela, "Salvar")
@@ -905,9 +928,11 @@ def test_o_tab_da_barra_de_comando_segue_a_ordem_em_que_os_campos_aparecem(sem_e
 
 @pytest.mark.parametrize("sentido", ["tab", "shift_tab"], ids=["tab", "shift_tab"])
 def test_o_tab_sai_do_campo_de_texto_da_barra_de_comando(sentido, sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
-    """Descoberta (fora da ficha, no espírito do T4a-1: nenhuma parada pode prender o teclado). O campo "Texto:" do tipo "Digitar um texto" é um `QTextEdit`, e nele o Tab
-    INSERE um caractere de tabulação em vez de sair: quem preenche a barra só pelo teclado não consegue passar do campo. Com `setTabChangesFocus(True)` o Tab e o
-    Shift+Tab saem do campo."""
+    """Descoberta (fora da ficha, no espírito do T4a-1: nenhuma parada pode prender o teclado; decisão T4a-11, vetável). O campo "Texto:" do tipo "Digitar um texto" é um
+    `QTextEdit`, e nele o Tab INSERE um caractere de tabulação em vez de sair: quem preenche a barra só pelo teclado não consegue passar do campo para os botões do
+    rodapé (o único jeito seria dar a volta pelo Shift+Tab). A rodada vermelha confirmou: o Tab digita a tabulação (vermelho); o Shift+Tab já sai hoje, porque o campo
+    ignora a tecla e o widget de cima move o foco (controle). Com `setTabChangesFocus(True)` o Tab sai também; o preço é que a tabulação deixa de poder ser DIGITADA
+    nesse campo (o Ctrl+Tab também não a digita, visto na rodada; pode-se colá-la, e a ação de apertar a tecla Tab cobre o uso comum)."""
     janela = _preparar(abrir_janela, legacy_maps, tmp_path, monkeypatch)
     _focar_a_lista(janela)
     painel = _abrir_a_barra_de_comando(janela)
@@ -920,22 +945,6 @@ def test_o_tab_sai_do_campo_de_texto_da_barra_de_comando(sentido, sem_erro_do_te
     (_tab if sentido == "tab" else _shift_tab)()
     assert campo.toPlainText() == "", f"o {sentido} INSERIU uma tabulação no texto ({campo.toPlainText()!r}) em vez de sair do campo"
     assert not campo.hasFocus(), f"o {sentido} não tirou o foco do campo de texto (foco em {_quem(_foco())}): o teclado ficou preso nele"
-
-
-def test_o_ctrl_tab_digita_a_tabulacao_no_campo_de_texto_da_barra_de_comando(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
-    """Controle. Quem precisa de uma tabulação NO texto a digita com o Ctrl+Tab (o Qt não manda o Tab com o Ctrl para a troca de foco): hoje o Tab comum a digita, e
-    depois do `setTabChangesFocus(True)` só o Ctrl+Tab. Se este teste cair no Actions, a ficha deixa de prometer a tabulação pelo Ctrl+Tab."""
-    janela = _preparar(abrir_janela, legacy_maps, tmp_path, monkeypatch)
-    _focar_a_lista(janela)
-    painel = _abrir_a_barra_de_comando(janela)
-    painel.type_combo.setCurrentIndex(painel.type_combo.findData(InputType.TEXT))
-    processar_eventos(80)
-    campo = painel.text_edit
-    campo.setFocus(Qt.TabFocusReason)
-    processar_eventos(40)
-    assert campo.hasFocus(), "preparo: o campo de texto não recebeu o foco. " + _onde(janela)
-    _tecla(Qt.Key_Tab, Qt.ControlModifier)
-    assert campo.toPlainText() == "\t" and campo.hasFocus(), f"o Ctrl+Tab deveria digitar a tabulação e ficar no campo (texto {campo.toPlainText()!r}, foco em {_quem(_foco())})"
 
 
 @pytest.mark.parametrize("como", ["esc", "x", "imediato", "cancelar", "adicionar"], ids=["esc", "x", "imediato", "cancelar", "adicionar"])
@@ -979,6 +988,26 @@ def test_fechar_a_barra_de_comando_nao_rouba_o_foco_de_fora_da_barra(sem_erro_do
 CASOS_VISUAIS = ["barra_comum", "barra_primario", "barra_perigo", "barra_marcado", "guia", "rodape_padrao", "rodape_comum"]
 
 
+def _estado_da_barra(janela) -> str:
+    """Uma linha por botão da barra do alto (ativo? à vista? onde?), para a mensagem de falha."""
+    barra = janela.main_toolbar
+    linhas = [f"barra: largura={barra.width()} dica={barra.sizeHint().width()} vista={janela.toolbar_scroll.viewport().width()}"]
+    for botao in _botoes_da_barra(janela):
+        linhas.append(f"{_quem(botao)}: ativo={botao.isEnabled()} à_vista={botao.isVisible()} x={botao.x()} largura={botao.width()}")
+    return "; ".join(linhas)
+
+
+def _garantir_a_vista(janela, botao) -> None:
+    """O `QToolBar` esconde (no menu "»") o botão que não cabe na largura que tem, e nada no programa define essa largura: na rodada vermelha do Actions os botões de
+    "Mostrar teclado" e "Mostrar mouse" ficaram escondidos (nos dois sistemas). Para fotografar o botão marcado, alarga a barra o bastante para ele caber."""
+    if botao.isVisible():
+        return
+    barra = janela.main_toolbar
+    barra.setFixedWidth(barra.width() + 600)
+    processar_eventos(120)
+    assert botao.isVisible() and botao.isEnabled(), f"preparo: nem alargando a barra o botão {_quem(botao)} apareceu. " + _estado_da_barra(janela)
+
+
 def _alvo_visual(janela, caso: str):
     if caso == "barra_comum":
         return _botao_da_barra(janela, "Salvar")
@@ -987,9 +1016,11 @@ def _alvo_visual(janela, caso: str):
     if caso == "barra_perigo":
         return _botao_da_barra(janela, "Parar tudo")
     if caso == "barra_marcado":
+        botao = janela.main_toolbar.widgetForAction(janela.btn_toggle_keyboard)
+        _garantir_a_vista(janela, botao)
         janela.btn_toggle_keyboard.setChecked(True)
         processar_eventos(40)
-        return janela.main_toolbar.widgetForAction(janela.btn_toggle_keyboard)
+        return botao
     painel = _abrir_as_configuracoes(janela)
     if caso == "guia":
         return _guias(painel)[0]

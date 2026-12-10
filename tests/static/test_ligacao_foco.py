@@ -15,7 +15,9 @@ diz qual. Quase tudo aqui é "uma linha no lugar certo", e o lugar importa:
 - as Configurações preparam as guias no FIM do `__init__` (depois do rodapé existir, para a ordem de Tab incluí-lo) e a faixa oferece as leituras
   públicas `botoes()` e `paginas()`;
 - a lista de comandos não navega por Tab entre células (`setTabKeyNavigation(False)`) e o ramo do Tab do filtro da tabela sumiu, enquanto o do
-  delegado de edição (a edição de célula confirma e anda no Tab, como numa planilha) continua.
+  delegado de edição (a edição de célula confirma e anda no Tab, como numa planilha) continua;
+- o campo "Texto:" da barra de comando deixa o Tab sair (`setTabChangesFocus(True)`: T4a-11, a descoberta da rodada vermelha de 2026-12-10, em que o Tab
+  digitava uma tabulação e prendia o teclado no campo).
 
 O verificador (as funções `_...` abaixo) é testado à parte com trechos sintéticos (controles negativo e positivo): sem eles um teste "falharia"
 por qualquer motivo, inclusive por o verificador não achar o método.
@@ -140,6 +142,12 @@ def desliga_o_tab_entre_celulas(inicio) -> bool:
                for no in ast.walk(inicio)) if inicio is not None else False
 
 
+def tab_muda_o_foco_do_campo(metodo, alvo: str) -> bool:
+    """`<alvo>.setTabChangesFocus(True)` dentro do método (o `QTextEdit` insere a tabulação em vez de sair do campo: T4a-11)."""
+    return any(_nome_da_chamada(no) == f"{alvo}.setTabChangesFocus" and len(no.args) == 1 and isinstance(no.args[0], ast.Constant) and no.args[0].value is True
+               for no in ast.walk(metodo)) if metodo is not None else False
+
+
 def sem_foco_na_area_rolavel(metodo, alvo: str) -> bool:
     """`<alvo>.setFocusPolicy(Qt.NoFocus)` dentro do método."""
     return any(_nome_da_chamada(no) == f"{alvo}.setFocusPolicy" and len(no.args) == 1 and _nome_pontuado(no.args[0]) == "Qt.NoFocus"
@@ -184,6 +192,9 @@ class ExcelLikeDelegate:
     def eventFilter(self, obj, event):
         if event.key() == Qt.Key_Tab:
             return True
+class CommandDialog:
+    def __init__(self):
+        self.text_edit.setTabChangesFocus(True)
 '''
 
 
@@ -239,6 +250,15 @@ def test_o_verificador_acha_o_tab_da_tabela_e_o_do_delegado_e_o_tab_entre_celula
     assert sem_foco_na_area_rolavel(_metodo(janela, "MainWindow", "_build_body"), "self.command_sidebar_scroll")
     forte = _sintetico("Qt.NoFocus", "Qt.StrongFocus")
     assert not sem_foco_na_area_rolavel(_metodo(forte, "MainWindow", "_build_body"), "self.command_sidebar_scroll")
+
+
+def test_o_verificador_acha_o_tab_que_muda_o_foco_do_campo_de_texto_e_recusa_o_que_nao_e_isso():
+    fonte = _sintetico()
+    assert tab_muda_o_foco_do_campo(_metodo(fonte, "CommandDialog", "__init__"), "self.text_edit")
+    for de, para in (("setTabChangesFocus(True)", "setTabChangesFocus(False)"), ("setTabChangesFocus(True)", "setTabChangesFocus()"),
+                     ("self.text_edit.setTabChangesFocus(True)", "self.outro.setTabChangesFocus(True)"), ("self.text_edit.setTabChangesFocus(True)", "pass")):
+        assert not tab_muda_o_foco_do_campo(_metodo(_sintetico(de, para), "CommandDialog", "__init__"), "self.text_edit"), (de, para)
+    assert not tab_muda_o_foco_do_campo(None, "self.text_edit")
 
 
 def test_o_verificador_acha_exec_e_as_pecas_do_modulo_pelo_nome():
@@ -318,6 +338,11 @@ def test_as_configuracoes_preparam_as_guias_e_a_faixa_oferece_as_leituras_public
     assert not faltam, f"ScrollableTabWidget devia oferecer {faltam} (as leituras públicas de que teclado_foco_ui precisa, sem mexer em atributos privados)"
     assert sem_foco_na_area_rolavel(_metodo(fonte, "ScrollableTabWidget", "__init__"), "self._bar_scroll"), (
         "ScrollableTabWidget.__init__ devia chamar self._bar_scroll.setFocusPolicy(Qt.NoFocus): a faixa rolável das guias não pode ser uma parada de Tab")
+
+
+def test_o_campo_de_texto_da_barra_de_comando_deixa_o_tab_sair():
+    assert tab_muda_o_foco_do_campo(_metodo(_ler(EDITOR), "CommandDialog", "__init__"), "self.text_edit"), (
+        "CommandDialog.__init__ devia chamar self.text_edit.setTabChangesFocus(True): o QTextEdit insere uma tabulação no Tab e prende o teclado no campo (T4a-11)")
 
 
 def test_a_lista_nao_navega_por_tab_entre_celulas():
