@@ -1599,6 +1599,7 @@ QPushButton:disabled { background: @window@; color: @disabled@; border-color: @b
 QPushButton:default, QPushButton[primary="true"] { background: @accent@; color: @on_accent@; border-color: @accent@; }
 QPushButton:default:hover, QPushButton[primary="true"]:hover { background: @accent_hover@; border-color: @accent_hover@; }
 QPushButton:default:pressed, QPushButton[primary="true"]:pressed { background: @accent_press@; border-color: @accent_press@; }
+QPushButton:default:focus, QPushButton[primary="true"]:focus { border-color: @on_accent@; }
 QPushButton:default:disabled, QPushButton[primary="true"]:disabled { background: @window@; color: @disabled@; border-color: @border@; }
 
 QToolBar { background: @window@; border: 0; spacing: 2px; padding: 0px; }
@@ -1607,12 +1608,15 @@ QToolBar QToolButton { background: transparent; color: @text@; border: 1px solid
 QToolBar QToolButton:hover { background: @hover@; border-color: @border@; }
 QToolBar QToolButton:pressed { background: @pressed@; }
 QToolBar QToolButton:checked { background: @accent_soft@; border-color: @accent@; }
+QToolBar QToolButton:focus { border-color: @accent@; }
+QToolBar QToolButton:checked:focus { border-color: @text@; }
 QToolBar QToolButton:disabled { color: @disabled@; }
 QToolBar QToolButton[danger="true"] { color: @danger@; }
 QToolBar QToolButton[danger="true"]:disabled { color: @disabled@; }
 QToolBar QToolButton[primary="true"] { background: @accent@; color: @on_accent@; border-color: @accent@; font-weight: 600; }
 QToolBar QToolButton[primary="true"]:hover { background: @accent_hover@; border-color: @accent_hover@; }
 QToolBar QToolButton[primary="true"]:pressed { background: @accent_press@; border-color: @accent_press@; }
+QToolBar QToolButton[primary="true"]:focus { border-color: @on_accent@; }
 QToolBar QToolButton[primary="true"]:disabled { background: @button@; color: @disabled@; border-color: @border@; }
 
 QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox { padding: 4px 6px; background: @base@; color: @text@; border: 1px solid @border_strong@; border-radius: 5px; }
