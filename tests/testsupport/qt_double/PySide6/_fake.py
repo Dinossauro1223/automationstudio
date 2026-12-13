@@ -382,6 +382,7 @@ class QTextEdit(QWidget):
         super().__init__(parent)
         self._text = str(text)
         self._placeholder = ""
+        self._tab_changes_focus = False
         self.textChanged = BoundSignal()
 
     def toPlainText(self) -> str: return self._text
@@ -394,6 +395,10 @@ class QTextEdit(QWidget):
 
     def setPlaceholderText(self, text) -> None: self._placeholder = str(text)
     def setReadOnly(self, _flag) -> None: pass
+
+    # 25.9 (T4a): o editor de comando pede que o Tab saia do campo de texto (`setTabChangesFocus(True)`); o dublê só guarda o valor.
+    def setTabChangesFocus(self, flag) -> None: self._tab_changes_focus = bool(flag)
+    def tabChangesFocus(self) -> bool: return self._tab_changes_focus
 
 
 class _SpinBase(QWidget):

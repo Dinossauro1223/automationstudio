@@ -10,6 +10,7 @@ from .input_system import *
 from .project import *
 from .overlays import *
 from .vision import *
+from .teclado_foco_ui import preparar_guias
 from PySide6.QtWidgets import (
     QAbstractButton, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFrame,
     QGroupBox, QInputDialog, QFileDialog, QLineEdit, QPlainTextEdit, QPushButton,
@@ -161,6 +162,8 @@ class CommandDialog(QDialog):
         self.app_browse.clicked.connect(self._browse_app_executable)
         self.app_target_row=QWidget(); self.app_target_layout=QHBoxLayout(self.app_target_row); self.app_target_layout.setContentsMargins(0,0,0,0); self.app_target_layout.addWidget(self.target_combo,1); self.app_target_layout.addWidget(self.app_browse)
         self.text_edit=QTextEdit(); self.text_edit.setPlaceholderText('Digite aqui o texto que a automação deverá escrever…'); self.text_edit.setMinimumHeight(90)
+        # 25.9 (T4a, decisão T4a-11): o Tab sai do campo (um Tab dentro do texto digitado fica com Ctrl+Tab, o padrão do Qt) e o teclado não fica preso nele.
+        self.text_edit.setTabChangesFocus(True)
         self.text_timing_label=QLabel('Tempo calculado: 0,000 s · atraso determinístico: 0,000 s')
         self.text_timing_label.setWordWrap(True); self.text_timing_label.setStyleSheet('color:#8f96a3;font-size:12px')
         self.text_edit.textChanged.connect(self._refresh_text_timing)
@@ -1013,6 +1016,8 @@ class ScrollableTabWidget(QWidget):
         self._bar_layout.setContentsMargins(0,0,0,0); self._bar_layout.setSpacing(1)
         self._bar_scroll.setWidget(self._bar); self._bar_scroll.setWidgetResizable(False)
         self._bar_scroll.setToolTip("Arraste o cabeçalho horizontalmente para acessar as outras guias.")
+        # 25.9 (T4a): a faixa que rola as guias não é parada do Tab; as paradas são os botões das guias (só a atual, ver teclado_foco_ui).
+        self._bar_scroll.setFocusPolicy(Qt.NoFocus)
         lay=QVBoxLayout(self); lay.setContentsMargins(0,0,0,0); lay.setSpacing(0)
         lay.addWidget(self._bar_scroll); lay.addWidget(self._stack,1)
 
@@ -1034,6 +1039,15 @@ class ScrollableTabWidget(QWidget):
             self.currentChanged.emit(index)
 
     def currentIndex(self): return self._stack.currentIndex()
+
+    def botoes(self):
+        """Os botões das guias, na ordem em que aparecem (25.9, T4a: o teclado troca de guia com as setas)."""
+        itens=(self._bar_layout.itemAt(i) for i in range(self._bar_layout.count()))
+        return [item.widget() for item in itens if item is not None and item.widget() is not None]
+
+    def paginas(self):
+        """As páginas, na mesma ordem dos botões (25.9, T4a: o Tab percorre os campos da página atual)."""
+        return [self._stack.widget(i) for i in range(self._stack.count())]
 
 class AppSettingsDialog(QDialog):
     """Central de configurações; também pode ser hospedada como painel lateral."""
@@ -1261,6 +1275,8 @@ class AppSettingsDialog(QDialog):
                       self.virtual_surface_dark,self.virtual_surface_light,self.virtual_text_dark,
                       self.virtual_text_light,self.virtual_accent):
             field.textChanged.connect(lambda _=None: self._preview_theme())
+        # 25.9 (T4a): teclado nas guias (←/→/Home/End trocam, ↓ entra na página) e o Tab em ordem: guia atual, campos da página, rodapé.
+        preparar_guias(tabs, depois=(self.buttons,))
 
     def eventFilter(self, obj, event):
         # Campos de cor funcionam como controles visuais: um clique abre a
@@ -1929,6 +1945,8 @@ class CommandTableWidget(QWidget):
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._context_menu)
         self.table.setAlternatingRowColors(True)
+        # 25.9 (T4a): o Tab sai da tabela (as setas é que andam entre as células); antes ele corria a célula atual uma coluna e o foco nunca saía.
+        self.table.setTabKeyNavigation(False)
         self.table.installEventFilter(self)
 
         self.btn_add = QPushButton("＋ ADICIONAR COMANDO")
@@ -2663,12 +2681,8 @@ class CommandTableWidget(QWidget):
                 self._edit_origin=(r,c)
                 self._editing_cell=True
                 return True
-            if key == Qt.Key_Tab:
-                item=self.table.currentItem()
-                if item is not None:
-                    c=min(self.table.columnCount()-1,item.column()+1)
-                    self.table.setCurrentCell(item.row(),c)
-                return True
+            # 25.9 (T4a): o ramo do Tab saiu daqui. Com a tabela parada, o Tab passa ao próximo controle da janela
+            # (`setTabKeyNavigation(False)`); com um editor de célula aberto, quem trata o Tab é o ExcelLikeDelegate.
         return super().eventFilter(obj,event)
 
     def _finish_native_drop_from_viewport(self, pos: QPoint) -> None:

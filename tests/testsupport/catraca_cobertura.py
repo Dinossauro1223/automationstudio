@@ -50,7 +50,9 @@ GRUPOS = {
     # T3b: e o comando novo pelo Insert (teclado_novo: o seletor de tipo e a ficha do provisório), também sem Qt.
     # T4a: e as guias das Configurações pelo teclado (teclado_foco: o que ←, →, Home, End e ↓ fazem na faixa de guias), também sem Qt.
     "teclado": ("teclado_edicao", "teclado_aplicar", "teclado_teclas", "teclado_ligacao", "teclado_novo", "teclado_foco"),
-    "interface": ("app", "ativacao_ui", "command_editor", "main_window", "overlays", "teclado_ui", "timeline", "tutorial"),
+    # T4a: teclado_foco_ui é a parte com widgets do foco do teclado (Enter nos botões, Tab da barra do alto, guias, foco ao abrir e fechar as
+    # barras laterais): só o Qt de verdade a exercita, então é da interface, como teclado_ui.
+    "interface": ("app", "ativacao_ui", "command_editor", "main_window", "overlays", "teclado_ui", "teclado_foco_ui", "timeline", "tutorial"),
 }
 IGNORADOS = frozenset({"__init__"})
 

@@ -10,6 +10,7 @@ from .input_system import *
 from .project import *
 from .ativacao_ui import ControladorAtivacao
 from .controle_ui import ControladorDeExecucao
+from .teclado_foco_ui import devolver_o_foco, foco_inicial, foco_na_barra, instalar_enter_nos_botoes, preparar_barra_do_alto
 from .teclado_ui import TecladoDaJanela
 from .tutorial import *
 from .overlays import *
@@ -248,6 +249,7 @@ class MainWindow(QMainWindow):
         self.elevacao = ControladorElevacao(self)  # F51: aviso de janela de administrador (rótulo na barra de status)
         self._build_status_bar()
         self.teclado = TecladoDaJanela(self)  # 25.9: editar pelo teclado; depois da tabela (que filtra) e da barra de status (onde escreve)
+        instalar_enter_nos_botoes(self)  # 25.9 (T4a): o Enter aciona o botão em foco da janela principal, como o Espaço; depois de a janela estar montada
         self._connect_bridge()
         self._connect_capture_bridge()
         self.passo = ControladorPassoAPasso(self)  # F52: executar a automação passo a passo (janelinha de controle sem foco)
@@ -518,6 +520,7 @@ class MainWindow(QMainWindow):
         top_lay.addWidget(scroll,1)
         scroll.viewport().installEventFilter(self)
         self.setMenuWidget(container)
+        preparar_barra_do_alto(self)  # 25.9 (T4a): os botões viram paradas de Tab (só de Tab) e a faixa perde o foco; depois de montada
 
 
     def _build_body(self) -> None:
@@ -584,6 +587,7 @@ class MainWindow(QMainWindow):
         # insuficiente, a rolagem horizontal revela os controles sem aumentar
         # a janela principal.
         self.command_sidebar_scroll=DragScrollArea(horizontal_drag=True, vertical_scroll=True); self.command_sidebar_scroll.setWidgetResizable(True)
+        self.command_sidebar_scroll.setFocusPolicy(Qt.NoFocus)  # 25.9 (T4a): a área rolável não é parada de Tab (os campos de dentro são); o clique nela não rouba o foco
         self.command_sidebar_host=QWidget(); self.command_sidebar_host.setMinimumWidth(0)
         self.command_sidebar_host_layout=QVBoxLayout(self.command_sidebar_host); self.command_sidebar_host_layout.setContentsMargins(0,0,0,0); self.command_sidebar_host_layout.setSpacing(6)
         self.command_sidebar_scroll.setWidget(self.command_sidebar_host); self.command_sidebar_layout.addWidget(self.command_sidebar_scroll,1)
@@ -747,6 +751,9 @@ class MainWindow(QMainWindow):
             self.command_table.refresh(); self._on_map_edited(); self._close_command_sidebar()
         editor.accepted.connect(save); editor.rejected.connect(self._close_command_sidebar)
         self.command_sidebar.show(); self._animate_command_sidebar(True)
+        # 25.9 (T4a-8): o teclado entra na barra recém-aberta. Adiado para o laço de eventos: a barra acaba de ser montada e anima, e o pedido
+        # confere se o editor ainda existe e está à vista (a barra pode ter fechado antes de ele rodar, o que não é erro).
+        QTimer.singleShot(0, lambda e=editor: foco_inicial(e))
 
     def _restore_workspace_splitter(self) -> None:
         """Restaura a última largura realmente escolhida pelo usuário."""
@@ -815,6 +822,8 @@ class MainWindow(QMainWindow):
                 self._sidebar_layout_guard = False
                 self.settings.set_visual_settings(self.visual_settings)
             else:
+                # 25.9 (T4a-8): "o foco estava na barra?" se decide ANTES do hide(), que joga o foco para um widget qualquer.
+                estava_na_barra = foco_na_barra(self)
                 self.command_sidebar.hide()
                 while self.command_sidebar_host_layout.count():
                     item=self.command_sidebar_host_layout.takeAt(0); w=item.widget()
@@ -829,6 +838,9 @@ class MainWindow(QMainWindow):
                     command, index, mode = pending
                     if mode == 'settings': QTimer.singleShot(20, self._show_settings_sidebar)
                     else: QTimer.singleShot(20, lambda c=command, i=index, m=mode: self._show_command_sidebar(c, i, m))
+                else:
+                    # Sem outra barra na fila: o foco volta para a tabela, de onde o teclado saiu (só se estava na barra).
+                    devolver_o_foco(self, estava_na_barra)
         group.finished.connect(done)
         group.start()
 
@@ -892,6 +904,8 @@ class MainWindow(QMainWindow):
         if getattr(self, '_execution_sidebar', None) is not None:
             self._close_execution_settings_sidebar()
         if immediate:
+            # 25.9 (T4a-8): antes do hide(), com o foco ainda onde estava (decide "estava na barra?" e o devolve à tabela).
+            devolver_o_foco(self, foco_na_barra(self))
             if self._command_sidebar_animation: self._command_sidebar_animation.stop()
             self.command_sidebar.hide(); self._set_sidebar_width(0); self.command_sidebar.setMinimumWidth(0); self.command_sidebar.setMaximumWidth(1000)
             while self.command_sidebar_host_layout.count():
@@ -1628,6 +1642,8 @@ class MainWindow(QMainWindow):
         panel.cancelled.connect(self._close_command_sidebar)
         self.command_sidebar.show()
         self._animate_command_sidebar(True)
+        # 25.9 (T4a-8): o teclado entra nas configurações (a guia atual); adiado como no editor de comandos.
+        QTimer.singleShot(0, lambda p=panel: foco_inicial(p))
 
     def _open_execution_settings_sidebar(self) -> None:
         """Abre os tempos em uma camada interna sobre a sidebar de configurações."""
