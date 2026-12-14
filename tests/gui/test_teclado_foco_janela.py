@@ -199,6 +199,14 @@ def _na_vista(janela, botao) -> bool:
     return canto.x() >= 0 and canto.x() + botao.width() <= area.width()
 
 
+def _medida_na_vista(janela, botao) -> str:
+    """Onde o botão está na faixa rolável da barra do alto, em números (para a mensagem de falha: o que `_na_vista` calcula e a posição da rolagem)."""
+    area = janela.toolbar_scroll.viewport()
+    rolagem = janela.toolbar_scroll.horizontalScrollBar()
+    canto = botao.mapTo(area, QPoint(0, 0))
+    return f"x={canto.x()} largura={botao.width()} vista={area.width()} rolagem={rolagem.value()}/{rolagem.maximum()}"
+
+
 def _botao_do_rodape(janela, texto: str):
     botoes = janela.command_sidebar_footer.findChildren(QPushButton)
     achados = [b for b in botoes if b.text() == texto]
@@ -410,7 +418,11 @@ def test_o_shift_tab_percorre_a_barra_do_alto_no_sentido_inverso(sem_erro_do_tec
 
 def test_o_foco_que_chega_a_um_botao_fora_da_vista_rola_a_barra_ate_ele(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
     """H5, o caminho de FORA: o foco que o Tab traz da lista (ou do código) a um botão escondido não passa pela área rolável, e o Qt só rola quando o Tab nasce DENTRO
-    dela. Com a janela estreita a barra do alto rola; o primeiro e o último botão, com a faixa rolada para o lado oposto, têm de aparecer."""
+    dela. Com a janela estreita a barra do alto rola; o primeiro e o último botão, com a faixa rolada para o lado oposto, têm de aparecer.
+
+    O foco PARTE da lista a cada volta: o Actions (2026-12-13) mostrou que a janela abre com o foco no primeiro botão da barra (é a primeira parada da corrente de
+    foco, e o Qt a escolhe ao ativar a janela), e dar o foco a quem já o tem não é uma chegada: o Qt não manda o `FocusIn`, e nada rola. Sem esta partida, o teste
+    media "o foco que já estava lá" e acusava o primeiro botão, que não tinha o que provar."""
     janela = _preparar(abrir_janela, legacy_maps, tmp_path, monkeypatch)
     janela.resize(640, 600)
     _ativar(janela)
@@ -419,13 +431,15 @@ def test_o_foco_que_chega_a_um_botao_fora_da_vista_rola_a_barra_ate_ele(sem_erro
     ativos = _ativos_em_ordem_visual(janela)
     fora = []
     for botao, lado in ((ativos[0], rolagem.maximum()), (ativos[-1], 0)):
+        _focar_a_lista(janela)   # a partida: o foco está fora da barra, e o botão ainda não o tem
+        assert not botao.hasFocus(), f"preparo: {_quem(botao)} ainda tem o foco com a lista focada. " + _onde(janela)
         rolagem.setValue(lado)   # o lado oposto ao do botão: ele fica escondido
         processar_eventos(40)
-        assert not _na_vista(janela, botao), f"preparo: {_quem(botao)} deveria estar fora da vista com a faixa em {lado}"
+        assert not _na_vista(janela, botao), f"preparo: {_quem(botao)} deveria estar fora da vista com a faixa em {lado} ({_medida_na_vista(janela, botao)})"
         botao.setFocus(Qt.TabFocusReason)
         processar_eventos(60)
         if not (botao.hasFocus() and _na_vista(janela, botao)):
-            fora.append(f"{_quem(botao)} (com foco: {botao.hasFocus()})")
+            fora.append(f"{_quem(botao)} (com foco: {botao.hasFocus()}; {_medida_na_vista(janela, botao)})")
     assert not fora, "o botão recebeu o foco e a barra não rolou até ele: " + ", ".join(fora)
 
 
