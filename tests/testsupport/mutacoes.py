@@ -479,6 +479,24 @@ def _estado_guardado_depois_da_porta(texto: str) -> str:
     return texto.replace(linha, "", 1).replace(ultimo, ultimo + "        self._estado = agora\n", 1)
 
 
+def _enter_antes_do_corpo(texto: str) -> str:
+    """`instalar_enter_nos_botoes(self)` sai de depois da montagem da janela e vai para antes de `self._build_body()` (a janela ainda não está montada)."""
+    chamada, corpo = "        instalar_enter_nos_botoes(self)", "        self._build_body()\n"
+    assert texto.count(chamada) == 1 and texto.count(corpo) == 1, "o `__init__` da janela mudou: atualize o defeito TFJ02"
+    inicio = texto.index(chamada)
+    fim = texto.index("\n", inicio) + 1
+    linha = texto[inicio:fim]
+    return (texto[:inicio] + texto[fim:]).replace(corpo, linha + corpo, 1)
+
+
+def _guias_antes_do_rodape(texto: str) -> str:
+    """`preparar_guias(...)` sai do fim do `__init__` das Configurações e vai para antes de o rodapé (`self.buttons`) existir."""
+    chamada = "        preparar_guias(tabs, depois=(self.buttons,))\n"
+    rodape = "        buttons=QDialogButtonBox(QDialogButtonBox.Cancel|QDialogButtonBox.Ok)\n        self.buttons = buttons\n"
+    assert texto.count(chamada) == 1 and texto.count(rodape) == 1, "o `__init__` das Configurações mudou: atualize o defeito TFJ18"
+    return texto.replace(chamada, "", 1).replace(rodape, chamada + rodape, 1)
+
+
 def catalogo() -> list[Mutante]:
     c: list[Mutante] = []
     add = c.append
@@ -1347,10 +1365,14 @@ def catalogo() -> list[Mutante]:
     TKT = "automationstudio/teclado_teclas.py"
     TKN = "automationstudio/teclado_novo.py"
     TKU = "automationstudio/teclado_ui.py"
-    # T4a (25.9): a família TKF, as guias das Configurações pelo teclado (teclado_foco.py, a regra pura, com tests/unit/test_teclado_foco.py). A parte com Qt
-    # (teclado_foco_ui.py: a parada de Tab, o foco que acompanha a guia, a ordem dos campos, o Enter nos botões) NÃO tem defeitos aqui, pelo mesmo motivo do
-    # teclado_ui.py: este verificador usa o dublê de widgets; quem a cobre é tests/gui/test_teclado_foco_janela.py, com o Qt de verdade, no Actions.
+    # T4a (25.9): a família TKF, as guias das Configurações pelo teclado (teclado_foco.py, a regra pura, com tests/unit/test_teclado_foco.py), e a TFU, a parte
+    # com Qt (teclado_foco_ui.py: a parada de Tab, o foco que acompanha a guia, a ordem dos campos, o Enter nos botões, o foco ao abrir e ao fechar as barras).
+    # A TFU roda sem o Qt de verdade: tests/unit/test_teclado_foco_ui_regras.py chama cada peça como função solta, com widgets de mentira, e confere o que ela
+    # pede ao Qt (política de foco, ordem do Tab, rolagem, quem recebe o foco e com que razão). O que só o Qt de verdade mostra (a corrente de foco real, o anel de
+    # foco, a rolagem de fato) continua nos testes de janela (tests/gui/test_teclado_foco_janela.py, no Actions) e não tem defeito plantado. A TFJ é a ligação
+    # dessas peças em main_window.py e command_editor.py, protegida pelo teste estático tests/static/test_ligacao_foco.py.
     TKF = "automationstudio/teclado_foco.py"
+    TFU = "automationstudio/teclado_foco_ui.py"
     # a ligação: que teclas ela consome
     add(_m("TKL01", "teclado", "Ctrl e Alt chegam ao controlador (a ligação não os devolve à janela)", "T3-8: Ctrl+Z desfaz mesmo no meio de uma edição", TKL,
            L("        if tecla.ctrl or tecla.alt:", "            return False", "        identidade"), "        identidade"))
@@ -2153,6 +2175,354 @@ def catalogo() -> list[Mutante]:
            L("@dataclasses.dataclass(frozen=True)", "class EntrarNaPagina:"), L("@dataclasses.dataclass", "class EntrarNaPagina:")))
     add(_m("TKF32", "teclado", "o módulo passa a importar o Qt (a regra deixa de rodar sem o PySide6)", "T4a-9: a regra pura não depende do Qt", TKF,
            "import dataclasses\n", "import dataclasses\n\nfrom PySide6 import QtCore  # noqa: F401\n"))
+
+    # ---- T4a (25.9): a parte com Qt do Tab e do foco (teclado_foco_ui.py), provada sem o Qt de verdade por tests/unit/test_teclado_foco_ui_regras.py (os
+    # widgets são de mentira e o módulo é chamado como função solta), e a ligação dela na janela principal e nas Configurações (tests/static/test_ligacao_foco.py).
+    # ---- o que nunca deixa uma exceção sair do Qt (_registrar, _seguro) e as perguntas ao widget (_vivo, a política de foco, o procurador)
+    add(_m("TFU01", "teclado", "a linha de erro do log perde o marcador `erro=` (a conferência dos testes de janela não a reconheceria mais)",
+           "T4a-9: toda exceção vai para o log de execução como `TECLADO_FOCO erro=<tipo>: <mensagem> onde=<função>`", TFU,
+           'f"TECLADO_FOCO erro={type(erro).__name__}: {erro} onde={onde}"', 'f"TECLADO_FOCO falha={type(erro).__name__}: {erro} onde={onde}"'))
+    add(_m("TFU02", "teclado", "a exceção de um slot ou filtro some sem ir para o log", "T4a-9: o erro de um slot do Qt é registrado, nunca engolido calado", TFU,
+           L("                _registrar(funcao.__name__, erro)", ""), ""))
+    add(_m("TFU03", "teclado", "o valor que sai no lugar da exceção deixa de ser o do decorador (sempre None)", "T4a-9: cada peça devolve o seu valor seguro quando falha (o filtro, False; a pergunta do foco, True)", TFU,
+           "                return padrao", "                return None"))
+    add(_m("TFU04", "teclado", "o decorador só segura o RuntimeError (qualquer outro erro escapa para o Qt)", "T4a-9: nenhuma exceção sai de um slot ou filtro do Qt", TFU,
+           "            except Exception as erro:", "            except RuntimeError as erro:"))
+    add(_m("TFU05", "teclado", "o log diz sempre `embrulho` no lugar do nome da função que falhou", "T4a-9: o log diz ONDE falhou", TFU,
+           "                _registrar(funcao.__name__, erro)", '                _registrar("embrulho", erro)'))
+    add(_m("TFU06", "teclado", "um widget None conta como vivo", "T4a-8: o pedido adiado confere que o painel ainda existe", TFU,
+           L("    if widget is None:", "        return False"), L("    if widget is None:", "        return True")))
+    add(_m("TFU07", "teclado", "um widget já destruído (RuntimeError ao perguntar o nome) conta como vivo", "T4a-8: a barra pode fechar antes de o pedido adiado rodar", TFU,
+           L("    except RuntimeError:", "        return False"), L("    except RuntimeError:", "        return True")))
+    add(_m("TFU08", "teclado", "o RuntimeError de um widget destruído deixa de ser tratado (escapa)", "T4a-8: a barra pode fechar antes de o pedido adiado rodar", TFU,
+           "    except RuntimeError:", "    except ValueError:"))
+    add(_m("TFU09", "teclado", "a pergunta ao objeto de C++ some (um widget destruído nunca é notado)", "T4a-8: a barra pode fechar antes de o pedido adiado rodar", TFU,
+           "        widget.objectName()", "        pass"))
+    add(_m("TFU10", "teclado", "a política de foco é lida com int() direto (um enum do PySide6 novo que não é inteiro estoura)", "T4a-7: a política de foco como número, qualquer que seja a forma do enum", TFU,
+           '    return int(getattr(politica, "value", politica))', "    return int(politica)"))
+    add(_m("TFU11", "teclado", "a política de foco é lida só por `.value` (um número simples estoura)", "T4a-7: a política de foco como número, qualquer que seja a forma do enum", TFU,
+           '    return int(getattr(politica, "value", politica))', "    return int(politica.value)"))
+    add(_m("TFU12", "teclado", "a política só de Tab (1) deixa de contar como foco", "T4a-2 e T4a-7: o que só aceita o Tab também é uma parada", TFU,
+           "    return _numero_da_politica(widget) != 0", "    return _numero_da_politica(widget) > 1"))
+    add(_m("TFU13", "teclado", "o procurador de foco só é seguido um passo (o laço vira um `if`)", "T4a-7: o procurador MAIS FUNDO é quem recebe o foco", TFU,
+           "    while procurador is not None and procurador.focusProxy() is not None:", "    if procurador is not None and procurador.focusProxy() is not None:"))
+    add(_m("TFU14", "teclado", "o widget sem procurador passa a ter a si mesmo como procurador (o Qt diz que ele é ancestral de si)", "T4a-7: só o widget com procurador de verdade entra na regra do composto", TFU,
+           L("        procurador = procurador.focusProxy()", "    return procurador"),
+           L("        procurador = procurador.focusProxy()", "    return procurador if procurador is not None else widget")))
+    # ---- a parada de Tab
+    add(_m("TFU15", "teclado", "o widget desabilitado passa a ser parada de Tab", "T4a-7: o Tab pula o que está desabilitado", TFU,
+           "    if widget is None or not widget.isEnabled():", "    if widget is None:"))
+    add(_m("TFU16", "teclado", "o widget None deixa de ser tratado (estoura em vez de dizer que não é parada)", "T4a-7: um widget ausente nunca é parada", TFU,
+           "    if widget is None or not widget.isEnabled():", "    if not widget.isEnabled():"))
+    add(_m("TFU17", "teclado", "a política lida é a do próprio widget, mesmo quando outro recebe o foco por ele (a caixa numérica deixa de ser parada)", "T4a-7: quem recebe o foco é o procurador, e a caixa numérica É uma parada", TFU,
+           '    if not _numero_da_politica(widget if procurador is None else procurador) & int(getattr(Qt.TabFocus, "value", Qt.TabFocus)):',
+           '    if not _numero_da_politica(widget) & int(getattr(Qt.TabFocus, "value", Qt.TabFocus)):'))
+    add(_m("TFU18", "teclado", "qualquer política de foco passa a ser parada de Tab (as guias que só aceitam clique também)", "T4a-6: só a guia atual é parada de Tab; as outras só aceitam clique", TFU,
+           '    if not _numero_da_politica(widget if procurador is None else procurador) & int(getattr(Qt.TabFocus, "value", Qt.TabFocus)):',
+           "    if not _numero_da_politica(widget if procurador is None else procurador):"))
+    add(_m("TFU19", "teclado", "a parada de Tab confere o bit do clique no lugar do bit do Tab (o botão só de Tab deixa de ser parada)", "T4a-2: o botão da barra do alto é parada de Tab e só de Tab", TFU,
+           '    if not _numero_da_politica(widget if procurador is None else procurador) & int(getattr(Qt.TabFocus, "value", Qt.TabFocus)):',
+           '    if not _numero_da_politica(widget if procurador is None else procurador) & int(getattr(Qt.ClickFocus, "value", Qt.ClickFocus)):'))
+    add(_m("TFU20", "teclado", "a janela de rolagem cujo procurador é a área (um ancestral dela) passa a ser parada, e a área também", "T4a-7: o que o Qt pula, indo para a frente, também não conta aqui", TFU,
+           L("    if procurador is not None and procurador.isAncestorOf(widget):", "        return False", ""), ""))
+    add(_m("TFU21", "teclado", "a regra do procurador ancestral olha o lado errado (o composto é que passa a ser pulado)", "T4a-7: a caixa numérica é parada; só o widget cujo substituto é um ancestral dele não é", TFU,
+           "    if procurador is not None and procurador.isAncestorOf(widget):", "    if procurador is not None and widget.isAncestorOf(procurador):"))
+    add(_m("TFU22", "teclado", "com `dentro_de`, a visibilidade volta a ser a plena (o painel ainda não mostrado não tem paradas)", "T4a-8: o que ainda não foi mostrado, mas não foi escondido de propósito, conta", TFU,
+           "    return widget.isVisibleTo(dentro_de) if dentro_de is not None else widget.isVisible()", "    return widget.isVisible()"))
+    add(_m("TFU23", "teclado", "a visibilidade deixa de ser conferida (o widget escondido é parada de Tab)", "T4a-7: o Tab pula o que está escondido", TFU,
+           "    return widget.isVisibleTo(dentro_de) if dentro_de is not None else widget.isVisible()", "    return True"))
+    # ---- os campos de uma página na ordem do layout
+    add(_m("TFU24", "teclado", "os layouts aninhados deixam de ser percorridos", "T4a-7: a ordem é a do layout (linhas dentro de colunas)", TFU,
+           L("            elif item is not None and item.layout() is not None:", "                do_layout(item.layout())"),
+           L("            elif False:", "                do_layout(item.layout())")))
+    add(_m("TFU25", "teclado", "o layout próprio de um contêiner (a caixa de grupo) deixa de ser percorrido", "T4a-7: um contêiner dá os campos dele na posição em que está", TFU,
+           L("        layout = widget.layout()", "        if layout is not None:", "            do_layout(layout)"), L("        layout = widget.layout()", "        if False:", "            do_layout(layout)")))
+    add(_m("TFU26", "teclado", "a própria raiz, quando tem foco, deixa de entrar na lista", "T4a-7: os widgets de `raiz` e ela mesma, se for um", TFU,
+           L("        if _tem_foco(widget):", "            achados.append(widget)"), L("        if _tem_foco(widget) and widget is not raiz:", "            achados.append(widget)")))
+    add(_m("TFU27", "teclado", "os campos saem na ordem inversa", "T4a-7: a ordem em que o layout os mostra", TFU,
+           "            achados.append(widget)", "            achados.insert(0, widget)"))
+    add(_m("TFU28", "teclado", "os widgets sem foco (rótulos) também entram na lista", "T4a-7: só os que podem ter foco", TFU,
+           L("        if _tem_foco(widget):", "            achados.append(widget)"), L("        if True:", "            achados.append(widget)")))
+    add(_m("TFU29", "teclado", "o último item de cada layout é esquecido", "T4a-7: todos os campos da página", TFU,
+           "        for indice in range(layout.count()):", "        for indice in range(layout.count() - 1):"))
+    add(_m("TFU30", "teclado", "um item de layout ausente (itemAt devolve None) estoura em vez de ser pulado", "T4a-9: nenhuma exceção sai de um slot do Qt", TFU,
+           "            filho = item.widget() if item is not None else None", "            filho = item.widget()"))
+    add(_m("TFU31", "teclado", "o contêiner que tem foco vem depois dos campos de dentro dele", "T4a-7: um contêiner dá os dele na posição em que está (ele primeiro)", TFU,
+           L("        if _tem_foco(widget):", "            achados.append(widget)", "        layout = widget.layout()", "        if layout is not None:", "            do_layout(layout)"),
+           L("        layout = widget.layout()", "        if layout is not None:", "            do_layout(layout)", "        if _tem_foco(widget):", "            achados.append(widget)")))
+    # ---- a primeira parada de um painel
+    add(_m("TFU32", "teclado", "a primeira parada deixa de ter de estar DENTRO do painel (o foco inicial cairia na barra do alto)", "T4a-8: o foco inicial é o primeiro da corrente de foco dentro do painel", TFU,
+           "        if painel.isAncestorOf(visto) and _e_parada_de_tab(visto, painel):", "        if _e_parada_de_tab(visto, painel):"))
+    add(_m("TFU33", "teclado", "a primeira parada deixa de ser conferida como parada de Tab (qualquer widget do painel serve)", "T4a-8: o primeiro widget em que o Tab para", TFU,
+           "        if painel.isAncestorOf(visto) and _e_parada_de_tab(visto, painel):", "        if painel.isAncestorOf(visto):"))
+    add(_m("TFU34", "teclado", "a busca começa no próprio painel em vez de no seguinte da corrente", "T4a-8: o primeiro widget DENTRO do painel, na ordem da corrente", TFU,
+           "    visto = painel.nextInFocusChain()", "    visto = painel"))
+    add(_m("TFU35", "teclado", "o limite de passos da corrente cai para 3 (o painel com mais de 3 widgets antes da parada fica sem foco inicial)", "T4a-8: a busca anda quanto a corrente pedir", TFU,
+           "_MAX_PASSOS_DA_CORRENTE = 5000", "_MAX_PASSOS_DA_CORRENTE = 3"))
+    # ---- a barra do alto: trazer o botão para a vista
+    add(_m("TFU36", "teclado", "a área rolável da própria área conta (a área do widget é ele mesmo)", "T4a-2: a área rolável MAIS PRÓXIMA que guarda o widget (acima dele)", TFU,
+           "    pai = widget.parentWidget()", "    pai = widget"))
+    add(_m("TFU37", "teclado", "a área rolável é sempre o pai direto (não se sobe até achar uma)", "T4a-2: a área rolável mais próxima, em qualquer profundidade", TFU,
+           "    while pai is not None and not isinstance(pai, QScrollArea):", "    while False:"))
+    add(_m("TFU38", "teclado", "a rolagem usa as folgas padrão do Qt (50 px nos dois eixos) no lugar das da barra", "T4a-2: o botão que ganha o foco é trazido para a vista, só na horizontal, com 12 px de folga", TFU,
+           "        area.ensureWidgetVisible(widget, MARGEM_DA_BARRA, 0)", "        area.ensureWidgetVisible(widget)"))
+    add(_m("TFU39", "teclado", "a folga da barra cai para 0 px (o botão fica colado na borda)", "T4a-2: 12 px de folga", TFU,
+           "MARGEM_DA_BARRA = 12", "MARGEM_DA_BARRA = 0"))
+    add(_m("TFU40", "teclado", "o widget que tem área rolável não rola nada (a conferência está invertida)", "T4a-2: o botão que ganha o foco é trazido para a vista", TFU,
+           L("    if area is not None:", "        area.ensureWidgetVisible(widget, MARGEM_DA_BARRA, 0)"), L("    if area is None:", "        area.ensureWidgetVisible(widget, MARGEM_DA_BARRA, 0)")))
+    add(_m("TFU41", "teclado", "o filtro da barra rola quando o botão PERDE o foco, e não quando ganha", "T4a-2: o botão que ganha o foco vem para a vista, de onde o foco tenha vindo", TFU,
+           "        if evento.type() == QEvent.FocusIn:", "        if evento.type() == QEvent.FocusOut:"))
+    add(_m("TFU42", "teclado", "o filtro da barra consome o evento de foco (o botão nunca o recebe)", "T4a-2: o filtro só observa, nunca consome o evento", TFU,
+           L("            _trazer_para_a_vista(objeto)", "        return False"), L("            _trazer_para_a_vista(objeto)", "        return True")))
+    add(_m("TFU43", "teclado", "um erro no filtro da barra consome o evento de foco", "T4a-9: o erro de um filtro nunca engole o evento", TFU,
+           L("    @_seguro(False)", "    def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 - nome do Qt", "        if evento.type() == QEvent.FocusIn:"),
+           L("    @_seguro(True)", "    def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 - nome do Qt", "        if evento.type() == QEvent.FocusIn:")))
+    add(_m("TFU44", "teclado", "a faixa rolável da barra do alto continua com foco (uma parada de Tab vazia)", "T4a-2 e T4a-3: a faixa que guarda os botões perde o foco", TFU,
+           "    faixa.setFocusPolicy(Qt.NoFocus)", "    pass"))
+    add(_m("TFU45", "teclado", "o botão da barra do alto passa a ter foco também por clique (o clique tira o foco da lista)", "T4a-2: o botão é parada de Tab e SÓ de Tab", TFU,
+           "            botao.setFocusPolicy(Qt.TabFocus)", "            botao.setFocusPolicy(Qt.StrongFocus)"))
+    add(_m("TFU46", "teclado", "o filtro que traz o botão para a vista não é instalado", "T4a-2: o botão que ganha o foco é trazido para a vista", TFU,
+           "            botao.installEventFilter(trazer)", "            pass"))
+    add(_m("TFU47", "teclado", "tudo o que a barra guarda (os separadores também) vira parada de Tab", "T4a-2: só os botões da barra são paradas", TFU,
+           "        if isinstance(botao, QToolButton):", "        if botao is not None:"))
+    add(_m("TFU48", "teclado", "o filtro da barra nasce sem pai (o Python o apaga ao sair da função e ele deixa de filtrar)", "T4a-2: o filtro mora com a faixa", TFU,
+           "    trazer = _TrazerAoFocar(faixa)", "    trazer = _TrazerAoFocar()"))
+    add(_m("TFU49", "teclado", "só o primeiro botão da barra é preparado", "T4a-2: todos os botões da barra do alto", TFU,
+           "    for acao in barra.actions():", "    for acao in barra.actions()[:1]:"))
+    # ---- o Enter nos botões
+    add(_m("TFU50", "teclado", "o Enter age ao SOLTAR a tecla, e não ao apertar", "T4a-4: o Enter aciona o botão ao apertar, uma vez", TFU,
+           "        if evento.type() != QEvent.KeyPress or evento.key() not in (Qt.Key_Return, Qt.Key_Enter):", "        if evento.type() != QEvent.KeyRelease or evento.key() not in (Qt.Key_Return, Qt.Key_Enter):"))
+    add(_m("TFU51", "teclado", "o Enter do teclado numérico deixa de acionar o botão", "T4a-4: o Enter da letra e o do teclado numérico", TFU,
+           "not in (Qt.Key_Return, Qt.Key_Enter):", "not in (Qt.Key_Return,):"))
+    add(_m("TFU52", "teclado", "o Enter da letra deixa de acionar o botão", "T4a-4: o Enter da letra e o do teclado numérico", TFU,
+           "not in (Qt.Key_Return, Qt.Key_Enter):", "not in (Qt.Key_Enter,):"))
+    add(_m("TFU53", "teclado", "o botão de ferramentas (a barra do alto) deixa de ser acionado pelo Enter", "T4a-4: o Enter aciona o QPushButton e o QToolButton", TFU,
+           "        if not isinstance(objeto, (QPushButton, QToolButton)):", "        if not isinstance(objeto, QPushButton):"))
+    add(_m("TFU54", "teclado", "o botão comum deixa de ser acionado pelo Enter", "T4a-4: o Enter aciona o QPushButton e o QToolButton", TFU,
+           "        if not isinstance(objeto, (QPushButton, QToolButton)):", "        if not isinstance(objeto, QToolButton):"))
+    add(_m("TFU55", "teclado", "o Enter passa a acionar qualquer widget que tenha `click` (a caixa de marcar também)", "T4a-4: a caixa de marcar e o campo de texto seguem as regras deles", TFU,
+           "        if not isinstance(objeto, (QPushButton, QToolButton)):", "        if False:"))
+    add(_m("TFU56", "teclado", "Ctrl+Enter deixa de ficar fora do filtro (aciona o botão)", "T4a-4: Ctrl, Shift, Alt e Meta com o Enter são de outros comandos", TFU,
+           "(Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)", "(Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)"))
+    add(_m("TFU57", "teclado", "Shift+Enter deixa de ficar fora do filtro (aciona o botão)", "T4a-4: Ctrl, Shift, Alt e Meta com o Enter são de outros comandos", TFU,
+           "(Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)", "(Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)"))
+    add(_m("TFU58", "teclado", "Alt+Enter deixa de ficar fora do filtro (aciona o botão)", "T4a-4: Ctrl, Shift, Alt e Meta com o Enter são de outros comandos", TFU,
+           "(Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)", "(Qt.ControlModifier | Qt.ShiftModifier | Qt.MetaModifier)"))
+    add(_m("TFU59", "teclado", "Meta+Enter deixa de ficar fora do filtro (aciona o botão)", "T4a-4: Ctrl, Shift, Alt e Meta com o Enter são de outros comandos", TFU,
+           "(Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)", "(Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier)"))
+    add(_m("TFU60", "teclado", "o botão de qualquer outra janela (um diálogo) também é acionado pelo filtro (clicaria duas vezes)", "T4a-4: só a janela principal; o botão de um diálogo já clica com o Enter", TFU,
+           "        if objeto.window() is not self._janela:", "        if False:"))
+    add(_m("TFU61", "teclado", "a repetição do Enter segurado passa para o Qt (o filtro não a consome)", "T4a-4: o Enter segurado é consumido sem clicar", TFU,
+           L("        if evento.isAutoRepeat():", "            return True"), L("        if evento.isAutoRepeat():", "            return False")))
+    add(_m("TFU62", "teclado", "o Enter segurado clica a cada repetição", "T4a-4: segurar a tecla não repete a ação", TFU,
+           L("        if evento.isAutoRepeat():", "            return True", ""), ""))
+    add(_m("TFU63", "teclado", "o filtro clica mas NÃO consome o Enter (o botão do diálogo embutido clicaria de novo)", "T4a-4: ao clicar, consome a tecla", TFU,
+           L("        objeto.click()", "        return True"), L("        objeto.click()", "        return False")))
+    add(_m("TFU64", "teclado", "o filtro clica duas vezes", "T4a-4: o Enter aciona o botão UMA vez", TFU,
+           L("        objeto.click()", ""), L("        objeto.click()", "        objeto.click()", "")))
+    add(_m("TFU65", "teclado", "um erro no filtro de Enter consome a tecla (o aplicativo inteiro deixaria de receber o Enter)", "T4a-9: o erro de um filtro nunca engole a tecla", TFU,
+           L("    @_seguro(False)", "    def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 - nome do Qt", "        if evento.type() != QEvent.KeyPress or evento.key() not in"),
+           L("    @_seguro(True)", "    def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 - nome do Qt", "        if evento.type() != QEvent.KeyPress or evento.key() not in")))
+    add(_m("TFU66", "teclado", "o filtro de Enter abre um laço de eventos aninhado depois de clicar", "T4a-9: nada daqui abre um laço aninhado (`exec`), que reentraria no filtro", TFU,
+           L("        objeto.click()", ""), L("        objeto.click()", "        QApplication.exec()", "")))
+    add(_m("TFU67", "teclado", "o filtro de Enter é instalado na janela, e não no aplicativo (não vê a tecla dos botões)", "T4a-4: o filtro é do APLICATIVO", TFU,
+           "    QApplication.instance().installEventFilter(filtro)", "    janela.installEventFilter(filtro)"))
+    add(_m("TFU68", "teclado", "a janela deixa de guardar o filtro de Enter (os testes não o alcançam)", "T4a-4: o filtro fica guardado em `janela._filtro_de_enter`", TFU,
+           "    janela._filtro_de_enter = filtro", "    pass"))
+    add(_m("TFU69", "teclado", "a instalação do filtro de Enter não devolve o filtro", "T4a-4: `instalar_enter_nos_botoes` devolve o filtro", TFU,
+           L("    janela._filtro_de_enter = filtro", "    return filtro"), L("    janela._filtro_de_enter = filtro", "    return None")))
+    add(_m("TFU70", "teclado", "a instalação sem aplicativo devolve False no lugar de None", "T4a-9: a peça que falha devolve o valor dela (None)", TFU,
+           L("@_seguro(None)", "def instalar_enter_nos_botoes(janela):"), L("@_seguro(False)", "def instalar_enter_nos_botoes(janela):")))
+    # ---- as guias das Configurações
+    add(_m("TFU71", "teclado", "o filtro das guias age em qualquer objeto, não só nos botões da faixa", "T4a-6: as setas valem só nos botões da faixa de guias", TFU,
+           "        if evento.type() != QEvent.KeyPress or not any(objeto is botao for botao in self._botoes):", "        if evento.type() != QEvent.KeyPress:"))
+    add(_m("TFU72", "teclado", "o filtro das guias trata também o soltar da tecla (a guia andaria duas vezes)", "T4a-6: a seta age ao apertar, uma vez", TFU,
+           "        if evento.type() != QEvent.KeyPress or not any(objeto is botao for botao in self._botoes):", "        if not any(objeto is botao for botao in self._botoes):"))
+    add(_m("TFU73", "teclado", "a regra das guias recebe sempre a guia 0 como atual", "T4a-6: ← e → andam a partir da guia atual", TFU,
+           "acao_da_guia(self._tradutor.traduzir(evento), self._guias.currentIndex(), len(self._botoes))", "acao_da_guia(self._tradutor.traduzir(evento), 0, len(self._botoes))"))
+    add(_m("TFU74", "teclado", "a regra das guias recebe uma guia a menos no total (o End e o → não chegam à última)", "T4a-6: o total é o das guias da faixa", TFU,
+           "acao_da_guia(self._tradutor.traduzir(evento), self._guias.currentIndex(), len(self._botoes))", "acao_da_guia(self._tradutor.traduzir(evento), self._guias.currentIndex(), len(self._botoes) - 1)"))
+    add(_m("TFU75", "teclado", "trocar de guia deixa de consumir a tecla (a seta ainda correria para o Qt)", "T4a-6: ←, →, Home e End são consumidas", TFU,
+           L("            self._trocar(acao.indice)", "            return True"), L("            self._trocar(acao.indice)", "            return False")))
+    add(_m("TFU76", "teclado", "entrar na página deixa de consumir a tecla (o ↓ ainda correria para o Qt)", "T4a-6: o ↓ é consumido", TFU,
+           L("            self._entrar()", "            return True"), L("            self._entrar()", "            return False")))
+    add(_m("TFU77", "teclado", "a tecla que a regra não conhece passa a ser consumida (o ↑ e as letras sumiriam da faixa)", "T4a-6: a tecla que a regra não conhece segue para o Qt", TFU,
+           L("            self._entrar()", "            return True", "        return False"), L("            self._entrar()", "            return True", "        return True")))
+    add(_m("TFU78", "teclado", "um erro no filtro das guias consome a tecla", "T4a-9: o erro de um filtro nunca engole a tecla", TFU,
+           L("    @_seguro(False)", "    def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 - nome do Qt", "        if evento.type() != QEvent.KeyPress or not any("),
+           L("    @_seguro(True)", "    def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 - nome do Qt", "        if evento.type() != QEvent.KeyPress or not any(")))
+    add(_m("TFU79", "teclado", "a faixa de guias rola mesmo quando a guia não mudou (a tecla no extremo)", "T4a-6: a faixa só rola quando a guia mudou", TFU,
+           "        mudou = indice != self._guias.currentIndex()", "        mudou = True"))
+    add(_m("TFU80", "teclado", "\"a guia mudou?\" é perguntado DEPOIS da troca (nunca mudou: a faixa nunca rola)", "T4a-6: a faixa rola até a guia nova", TFU,
+           L("        mudou = indice != self._guias.currentIndex()", "        self._guias.setCurrentIndex(indice)"), L("        self._guias.setCurrentIndex(indice)", "        mudou = indice != self._guias.currentIndex()")))
+    add(_m("TFU81", "teclado", "a faixa de guias nunca rola até a guia nova", "T4a-6: a faixa rola até a guia nova", TFU,
+           "        if mudou:", "        if False:"))
+    add(_m("TFU82", "teclado", "a seta não troca a página (só o foco anda)", "T4a-6: a guia nova vira a atual", TFU,
+           "        self._guias.setCurrentIndex(indice)", "        pass"))
+    add(_m("TFU83", "teclado", "a guia nova não recebe o foco", "T4a-6: a guia nova leva o foco", TFU,
+           L("        botao.setFocus(Qt.TabFocusReason)", "        if mudou:"), L("        if mudou:")))
+    add(_m("TFU84", "teclado", "o foco da guia nova é dado com outra razão (sem o anel de foco do teclado)", "T4a-6: o foco vem por teclado (TabFocusReason)", TFU,
+           L("        botao.setFocus(Qt.TabFocusReason)", "        if mudou:"), L("        botao.setFocus(Qt.OtherFocusReason)", "        if mudou:")))
+    add(_m("TFU85", "teclado", "o ↓ entra sempre na página 0", "T4a-6: o ↓ entra na página da guia atual", TFU,
+           "        pagina = self._guias.paginas()[self._guias.currentIndex()]", "        pagina = self._guias.paginas()[0]"))
+    add(_m("TFU86", "teclado", "o ↓ foca o primeiro campo da página mesmo quando o Tab não para nele", "T4a-6: o primeiro campo em que o Tab para", TFU,
+           "            if _e_parada_de_tab(campo):", "            if True:"))
+    add(_m("TFU87", "teclado", "o ↓ não para no primeiro campo (o foco vai parar no último)", "T4a-6: o ↓ foca UM campo, o primeiro", TFU,
+           L("                campo.setFocus(Qt.TabFocusReason)", "                return"), L("                campo.setFocus(Qt.TabFocusReason)")))
+    add(_m("TFU88", "teclado", "o ↓ entra pelo ÚLTIMO campo da página", "T4a-6: o ↓ entra pelo primeiro campo", TFU,
+           "        for campo in _campos_em_ordem(pagina):", "        for campo in reversed(_campos_em_ordem(pagina)):"))
+    add(_m("TFU89", "teclado", "o foco do ↓ é dado com outra razão (sem o anel de foco do teclado)", "T4a-6: o foco vem por teclado (TabFocusReason)", TFU,
+           "                campo.setFocus(Qt.TabFocusReason)", "                campo.setFocus(Qt.OtherFocusReason)"))
+    # ---- o foco rolante e a ordem do Tab das Configurações
+    add(_m("TFU90", "teclado", "todas as guias viram parada de Tab (o Tab andaria por elas todas)", "T4a-6: só a guia atual é parada de Tab", TFU,
+           "            botao.setFocusPolicy(Qt.StrongFocus if indice == atual else Qt.ClickFocus)", "            botao.setFocusPolicy(Qt.StrongFocus)"))
+    add(_m("TFU91", "teclado", "as guias que não são a atual deixam de aceitar até o clique", "T4a-6: as outras guias só aceitam clique", TFU,
+           "            botao.setFocusPolicy(Qt.StrongFocus if indice == atual else Qt.ClickFocus)", "            botao.setFocusPolicy(Qt.StrongFocus if indice == atual else Qt.NoFocus)"))
+    add(_m("TFU92", "teclado", "a guia atual passa a ser só de Tab (o clique nela deixa de lhe dar o foco)", "T4a-6: a guia atual é parada de Tab e aceita o clique", TFU,
+           "            botao.setFocusPolicy(Qt.StrongFocus if indice == atual else Qt.ClickFocus)", "            botao.setFocusPolicy(Qt.TabFocus if indice == atual else Qt.ClickFocus)"))
+    add(_m("TFU93", "teclado", "o foco rolante não acompanha a guia atual quando ela muda", "T4a-6: a parada acompanha a guia atual, qualquer que seja a causa da troca", TFU,
+           "    guias.currentChanged.connect(acertar)", "    pass"))
+    add(_m("TFU94", "teclado", "o foco rolante não é aplicado na criação (a guia 0 começa sem a política certa)", "T4a-6: a parada já vale na primeira vez que a janela abre", TFU,
+           L("    guias.currentChanged.connect(acertar)", "    acertar()"), L("    guias.currentChanged.connect(acertar)")))
+    add(_m("TFU95", "teclado", "o slot do foco rolante perde a proteção (uma exceção dele escapa para o Qt)", "T4a-9: nenhuma exceção sai de um slot do Qt", TFU,
+           L("    @_seguro(None)", "    def acertar(*_ignorados) -> None:"), L("    def acertar(*_ignorados) -> None:")))
+    add(_m("TFU96", "teclado", "um widget com procurador de foco deixa de ser visto como composto", "T4a-7: a caixa numérica é um widget composto", TFU,
+           "    return widget.focusProxy() is not None", "    return widget.focusProxy() is None"))
+    add(_m("TFU97", "teclado", "a guia não é posta antes da página dela (nasce depois e o Tab cai na página seguinte)", "T4a-7: cada guia vem logo antes dos campos da página dela", TFU,
+           L("        if anterior is not None:", "            QWidget.setTabOrder(anterior, botao)"), L("        if False:", "            QWidget.setTabOrder(anterior, botao)")))
+    add(_m("TFU98", "teclado", "a guia é posta ANTES do último campo da página anterior (o par vem ao contrário)", "T4a-7: a guia k vem depois do último campo da página k - 1", TFU,
+           "            QWidget.setTabOrder(anterior, botao)", "            QWidget.setTabOrder(botao, anterior)"))
+    add(_m("TFU99", "teclado", "os campos de uma página são reordenados mesmo com um widget composto (a entrada solta do composto vira parada no lugar errado)", "T4a-7: página com caixa numérica fica na ordem em que os campos entraram", TFU,
+           "        if campos and not any(_tem_procurador(campo) for campo in campos):", "        if campos:"))
+    add(_m("TFU100", "teclado", "os campos de nenhuma página são reordenados", "T4a-7: o Tab anda na ordem em que o layout mostra os campos", TFU,
+           "        if campos and not any(_tem_procurador(campo) for campo in campos):", "        if False:"))
+    add(_m("TFU101", "teclado", "cada par de campos é posto ao contrário na ordem do Tab", "T4a-7: o Tab anda na ordem do layout", TFU,
+           "                QWidget.setTabOrder(antes, seguinte)", "                QWidget.setTabOrder(seguinte, antes)"))
+    add(_m("TFU102", "teclado", "a guia deixa de ser ligada ao primeiro campo da página dela", "T4a-7: o Tab da guia atual cai no primeiro campo da página", TFU,
+           "            for antes, seguinte in zip([botao, *campos], campos):", "            for antes, seguinte in zip(campos, campos[1:]):"))
+    add(_m("TFU103", "teclado", "a guia seguinte é ligada à guia anterior, e não ao último campo da página anterior", "T4a-7: a guia k vem depois do último campo da página k - 1", TFU,
+           "        anterior = campos[-1] if campos else botao", "        anterior = botao"))
+    add(_m("TFU104", "teclado", "a guia seguinte é ligada ao PRIMEIRO campo da página anterior", "T4a-7: a guia k vem depois do último campo da página k - 1", TFU,
+           "        anterior = campos[-1] if campos else botao", "        anterior = campos[0] if campos else botao"))
+    add(_m("TFU105", "teclado", "o rodapé deixa de entrar na ordem do Tab", "T4a-7: depois dos campos da última página vêm os botões do rodapé", TFU,
+           "    for extra in depois:", "    for extra in ():"))
+    add(_m("TFU106", "teclado", "o primeiro botão do rodapé não é ligado ao último campo da última página", "T4a-7: o Tab segue dos campos para o rodapé", TFU,
+           L("            if anterior is not None:", "                QWidget.setTabOrder(anterior, campo)"), L("            if False:", "                QWidget.setTabOrder(anterior, campo)")))
+    add(_m("TFU107", "teclado", "os botões do rodapé são todos ligados ao mesmo campo (a ordem deles se inverte)", "T4a-7: os botões do rodapé na ordem em que o layout os mostra", TFU,
+           L("            anterior = campo", ""), L("            pass", "")))
+    # ---- preparar as guias
+    add(_m("TFU108", "teclado", "uma faixa sem guias também é preparada (o sinal é ligado e a ordem do Tab refeita à toa)", "T4a-6: sem guias, nada é preparado", TFU,
+           L("    botoes = list(guias.botoes())", "    if not botoes:", "        return", "    _foco_rolante(guias, botoes)"), L("    botoes = list(guias.botoes())", "    _foco_rolante(guias, botoes)")))
+    add(_m("TFU109", "teclado", "as guias não ganham o foco rolante", "T4a-6: só a guia atual é parada de Tab", TFU,
+           "    _foco_rolante(guias, botoes)", "    pass"))
+    add(_m("TFU110", "teclado", "os botões das guias não recebem o filtro de teclas (←, →, Home, End e ↓ não fazem nada)", "T4a-6: ←, →, Home, End e ↓ pelas guias", TFU,
+           "        botao.installEventFilter(teclas)", "        pass"))
+    add(_m("TFU111", "teclado", "o rodapé não é repassado à ordem do Tab", "T4a-7: o rodapé entra na ordem do Tab", TFU,
+           "    _ordenar_o_tab(botoes, list(guias.paginas()), depois)", "    _ordenar_o_tab(botoes, list(guias.paginas()), ())"))
+    add(_m("TFU112", "teclado", "a ordem do Tab das Configurações não é refeita", "T4a-7: o Tab anda na ordem que se vê", TFU,
+           "    _ordenar_o_tab(botoes, list(guias.paginas()), depois)", "    pass"))
+    # ---- abrir e fechar as barras laterais
+    add(_m("TFU113", "teclado", "o foco inicial não confere se o painel está à vista (toma o foco de um painel escondido)", "T4a-8: o pedido adiado confere que o painel ainda está à vista", TFU,
+           "    if not _vivo(painel) or not painel.isVisible():", "    if not _vivo(painel):"))
+    add(_m("TFU114", "teclado", "o foco inicial não confere se o painel ainda existe (um painel destruído vira erro no log)", "T4a-8: a barra pode fechar antes de o pedido adiado rodar, e isso não é erro", TFU,
+           "    if not _vivo(painel) or not painel.isVisible():", "    if not painel.isVisible():"))
+    add(_m("TFU115", "teclado", "o foco inicial toma o foco de quem já o tem dentro do painel", "T4a-8: não toma o foco de quem já o tem lá dentro", TFU,
+           L("    if foco is not None and painel.isAncestorOf(foco):", "        return False", ""), ""))
+    add(_m("TFU116", "teclado", "o foco inicial é dado com outra razão (sem o anel de foco do teclado)", "T4a-8: o foco vem por teclado (TabFocusReason)", TFU,
+           "    alvo.setFocus(Qt.TabFocusReason)", "    alvo.setFocus(Qt.OtherFocusReason)"))
+    add(_m("TFU117", "teclado", "o foco inicial põe o foco mas diz que não pôs", "T4a-8: devolve se pôs o foco", TFU,
+           L("    alvo.setFocus(Qt.TabFocusReason)", "    return True"), L("    alvo.setFocus(Qt.TabFocusReason)", "    return False")))
+    add(_m("TFU118", "teclado", "o foco inicial diz que pôs o foco quando não achou onde pôr", "T4a-8: devolve se pôs o foco", TFU,
+           L("    if alvo is None:", "        return False"), L("    if alvo is None:", "        return True")))
+    add(_m("TFU119", "teclado", "um erro no foco inicial diz que pôs o foco", "T4a-9: a peça que falha devolve o valor dela (False)", TFU,
+           L("@_seguro(False)", "def foco_inicial(painel) -> bool:"), L("@_seguro(True)", "def foco_inicial(painel) -> bool:")))
+    add(_m("TFU120", "teclado", "uma barra escondida conta como \"o foco estava nela\"", "T4a-8: barra escondida, não há de onde devolver o foco", TFU,
+           L("    if not barra.isVisible():", "        return False"), L("    if not barra.isVisible():", "        return True")))
+    add(_m("TFU121", "teclado", "o foco perdido (nenhum widget o tem) deixa de contar como \"na barra\"", "T4a-8: o foco perdido também volta para a lista", TFU,
+           "    return foco is None or foco is barra or bool(barra.isAncestorOf(foco))", "    return foco is not None and (foco is barra or bool(barra.isAncestorOf(foco)))"))
+    add(_m("TFU122", "teclado", "o foco na própria barra (e não num widget dela) deixa de contar", "T4a-8: o foco dentro da barra, ela mesma ou um widget dela", TFU,
+           "    return foco is None or foco is barra or bool(barra.isAncestorOf(foco))", "    return foco is None or bool(barra.isAncestorOf(foco))"))
+    add(_m("TFU123", "teclado", "o foco num widget de dentro da barra deixa de contar", "T4a-8: o foco dentro da barra", TFU,
+           "    return foco is None or foco is barra or bool(barra.isAncestorOf(foco))", "    return foco is None or foco is barra"))
+    add(_m("TFU124", "teclado", "um erro ao perguntar onde está o foco diz que ele NÃO estava na barra", "T4a-8: em erro, True (devolver o foco à lista é o lado seguro)", TFU,
+           L("@_seguro(True)", "def foco_na_barra(janela) -> bool:"), L("@_seguro(False)", "def foco_na_barra(janela) -> bool:")))
+    add(_m("TFU125", "teclado", "o foco é devolvido à lista mesmo quando quem fechou a barra passou \"não estava nela\" (a pergunta é refeita depois do hide)", "T4a-8: a resposta dada ANTES do hide() vale", TFU,
+           "    if estava_na_barra is None:", "    if not estava_na_barra:"))
+    add(_m("TFU126", "teclado", "o foco é devolvido à lista sem que o foco estivesse na barra", "T4a-8: quem foi clicar noutro lugar fica onde está", TFU,
+           L("    if not estava_na_barra:", "        return False", ""), ""))
+    add(_m("TFU127", "teclado", "a resposta dada por quem fechou a barra é ignorada (a pergunta é sempre refeita)", "T4a-8: a resposta dada ANTES do hide() vale", TFU,
+           "    if estava_na_barra is None:", "    if True:"))
+    add(_m("TFU128", "teclado", "sem a resposta de quem fechou, a pergunta nunca é feita (assume que não estava na barra)", "T4a-8: sem a resposta dada antes, a pergunta é feita agora", TFU,
+           "        estava_na_barra = foco_na_barra(janela)", "        estava_na_barra = False"))
+    add(_m("TFU129", "teclado", "o foco vai para uma lista desabilitada (a visibilidade basta)", "T4a-8: a lista pode receber o foco (visível E habilitada)", TFU,
+           "    if not (tabela.isVisible() and tabela.isEnabled()):", "    if not tabela.isVisible():"))
+    add(_m("TFU130", "teclado", "o foco vai para uma lista escondida (estar habilitada basta)", "T4a-8: a lista pode receber o foco (visível E habilitada)", TFU,
+           "    if not (tabela.isVisible() and tabela.isEnabled()):", "    if not tabela.isEnabled():"))
+    add(_m("TFU131", "teclado", "o foco volta à lista com a razão do Tab (a lista passaria a selecionar a primeira linha)", "T4a-8: devolver o foco não muda a linha atual (OtherFocusReason)", TFU,
+           "    tabela.setFocus(Qt.OtherFocusReason)", "    tabela.setFocus(Qt.TabFocusReason)"))
+    add(_m("TFU132", "teclado", "o foco volta à lista mas a função diz que não devolveu", "T4a-8: devolve se o devolveu", TFU,
+           L("    tabela.setFocus(Qt.OtherFocusReason)", "    return True"), L("    tabela.setFocus(Qt.OtherFocusReason)", "    return False")))
+    add(_m("TFU133", "teclado", "o foco volta ao contêiner da lista, e não à tabela de dentro dele", "T4a-8: o foco volta para a lista de comandos (a tabela)", TFU,
+           "    tabela = janela.command_table.table", "    tabela = janela.command_table"))
+    add(_m("TFU134", "teclado", "um erro ao devolver o foco diz que o devolveu", "T4a-9: a peça que falha devolve o valor dela (False)", TFU,
+           L("@_seguro(False)", "def devolver_o_foco(janela, estava_na_barra=None) -> bool:"), L("@_seguro(True)", "def devolver_o_foco(janela, estava_na_barra=None) -> bool:")))
+
+    # ---- a ligação do T4a na janela principal e no editor (main_window.py, command_editor.py): uma linha no lugar certo, conferida por tests/static/test_ligacao_foco.py
+    add(_m("TFJ01", "teclado", "a janela principal deixa de instalar o filtro de Enter", "T4a-4: o Enter aciona o botão em foco da janela principal", JAN,
+           "        instalar_enter_nos_botoes(self)", "        pass"))
+    add(_m("TFJ02", "teclado", "o filtro de Enter é instalado ANTES de a janela estar montada", "T4a-4: o filtro nasce com a janela, depois do corpo montado", JAN,
+           funcao=_enter_antes_do_corpo))
+    add(_m("TFJ03", "teclado", "a barra do alto deixa de ser preparada (os botões não viram paradas de Tab)", "T4a-2: os botões da barra do alto são paradas de Tab", JAN,
+           "        preparar_barra_do_alto(self)", "        pass"))
+    add(_m("TFJ04", "teclado", "a barra do alto é preparada ANTES de montada (ainda sem botões)", "T4a-2: preparar a barra depois de montada (setMenuWidget)", JAN,
+           L("        self.setMenuWidget(container)", "        preparar_barra_do_alto(self)"), L("        preparar_barra_do_alto(self)", "        self.setMenuWidget(container)")))
+    add(_m("TFJ05", "teclado", "a área rolável da barra lateral volta a ter foco (uma parada de Tab vazia)", "T4a-3: as três áreas roláveis não são paradas de Tab", JAN,
+           "        self.command_sidebar_scroll.setFocusPolicy(Qt.NoFocus)", "        pass"))
+    add(_m("TFJ06", "teclado", "o foco inicial da barra de comando é pedido NA HORA, e não adiado", "T4a-8: o pedido é adiado (a barra anima e acaba de ser montada)", JAN,
+           "        QTimer.singleShot(0, lambda e=editor: foco_inicial(e))", "        foco_inicial(editor)"))
+    add(_m("TFJ07", "teclado", "o foco inicial das Configurações é pedido NA HORA, e não adiado", "T4a-8: o pedido é adiado (a barra anima e acaba de ser montada)", JAN,
+           "        QTimer.singleShot(0, lambda p=panel: foco_inicial(p))", "        foco_inicial(panel)"))
+    add(_m("TFJ08", "teclado", "o fechamento animado devolve o foco à lista mesmo com outra barra na fila (rouba o foco do editor que vai abrir)", "T4a-8: só devolve quando não há outra barra pendente", JAN,
+           L("                else:", "                    # Sem outra barra na fila: o foco volta para a tabela, de onde o teclado saiu (só se estava na barra).", "                    devolver_o_foco(self, estava_na_barra)"),
+           L("                # Sem outra barra na fila: o foco volta para a tabela, de onde o teclado saiu (só se estava na barra).", "                devolver_o_foco(self, estava_na_barra)")))
+    add(_m("TFJ09", "teclado", "o fechamento animado deixa de devolver o foco à lista", "T4a-8: fechar a barra devolve o foco à lista", JAN,
+           "                    devolver_o_foco(self, estava_na_barra)", "                    pass"))
+    add(_m("TFJ10", "teclado", "o fechamento animado pergunta onde está o foco DEPOIS do hide() (o Qt já o levou para outro lugar)", "T4a-8: \"o foco estava na barra?\" se decide ANTES do hide()", JAN,
+           L("                estava_na_barra = foco_na_barra(self)", "                self.command_sidebar.hide()"), L("                self.command_sidebar.hide()", "                estava_na_barra = foco_na_barra(self)")))
+    add(_m("TFJ11", "teclado", "o fechamento imediato deixa de devolver o foco à lista", "T4a-8: fechar a barra devolve o foco à lista, nos dois caminhos", JAN,
+           "            devolver_o_foco(self, foco_na_barra(self))", "            pass"))
+    add(_m("TFJ12", "teclado", "o fechamento imediato devolve o foco DEPOIS do hide() (a pergunta já não tem resposta)", "T4a-8: o foco se devolve antes do hide()", JAN,
+           L("            devolver_o_foco(self, foco_na_barra(self))", "            if self._command_sidebar_animation: self._command_sidebar_animation.stop()",
+             "            self.command_sidebar.hide(); self._set_sidebar_width(0); self.command_sidebar.setMinimumWidth(0); self.command_sidebar.setMaximumWidth(1000)"),
+           L("            if self._command_sidebar_animation: self._command_sidebar_animation.stop()",
+             "            self.command_sidebar.hide(); self._set_sidebar_width(0); self.command_sidebar.setMinimumWidth(0); self.command_sidebar.setMaximumWidth(1000)",
+             "            devolver_o_foco(self, foco_na_barra(self))")))
+    add(_m("TFJ13", "teclado", "a lista volta a correr o Tab entre as células (o foco nunca sai dela)", "T4a-1: o Tab sai da lista (`setTabKeyNavigation(False)`)", EDI,
+           "        self.table.setTabKeyNavigation(False)", "        self.table.setTabKeyNavigation(True)"))
+    add(_m("TFJ14", "teclado", "o campo \"Texto:\" volta a digitar a tabulação (o Tab prende o teclado no campo)", "T4a-11: o Tab sai do campo de texto", EDI,
+           "        self.text_edit.setTabChangesFocus(True)", "        pass"))
+    add(_m("TFJ15", "teclado", "a faixa que rola as guias das Configurações volta a ter foco (uma parada de Tab vazia)", "T4a-3: as três áreas roláveis não são paradas de Tab", EDI,
+           "        self._bar_scroll.setFocusPolicy(Qt.NoFocus)", "        pass"))
+    add(_m("TFJ16", "teclado", "as Configurações deixam de preparar as guias", "T4a-6 e T4a-7: as guias pelo teclado e o Tab em ordem", EDI,
+           "        preparar_guias(tabs, depois=(self.buttons,))", "        pass"))
+    add(_m("TFJ17", "teclado", "as Configurações preparam as guias sem passar o rodapé (o Tab não chega aos botões)", "T4a-7: o rodapé entra na ordem do Tab", EDI,
+           "        preparar_guias(tabs, depois=(self.buttons,))", "        preparar_guias(tabs)"))
+    add(_m("TFJ18", "teclado", "as Configurações preparam as guias ANTES de o rodapé existir", "T4a-7: preparar_guias vem depois de `self.buttons` existir", EDI,
+           funcao=_guias_antes_do_rodape))
+    add(_m("TFJ19", "teclado", "a lista volta a tratar o Tab (consome-o: o foco não sai dela)", "T4a-1: o ramo do Tab da lista saiu", EDI,
+           "            # 25.9 (T4a): o ramo do Tab saiu daqui. Com a tabela parada, o Tab passa ao próximo controle da janela",
+           L("            if key == Qt.Key_Tab:", "                return True", "            # 25.9 (T4a): o ramo do Tab saiu daqui. Com a tabela parada, o Tab passa ao próximo controle da janela")))
+    add(_m("TFJ20", "teclado", "o delegado de edição deixa de tratar o Tab (a edição de célula não anda mais para a coluna seguinte)", "T4a-1: dentro da edição de célula o Tab confirma e anda", EDI,
+           "            if event.key()==Qt.Key_Tab:", "            if event.key()==Qt.Key_Backtab:"))
+    add(_m("TFJ21", "teclado", "a janela principal deixa de importar `devolver_o_foco`", "T4a-9: a janela usa as peças do módulo pelo nome", JAN,
+           "from .teclado_foco_ui import devolver_o_foco, foco_inicial, foco_na_barra, instalar_enter_nos_botoes, preparar_barra_do_alto",
+           "from .teclado_foco_ui import foco_inicial, foco_na_barra, instalar_enter_nos_botoes, preparar_barra_do_alto"))
+    add(_m("TFJ22", "teclado", "o editor deixa de importar `preparar_guias`", "T4a-9: o editor usa as peças do módulo pelo nome", EDI,
+           L("from .teclado_foco_ui import preparar_guias", ""), ""))
+    add(_m("TFJ23", "teclado", "a faixa de guias deixa de oferecer a leitura pública das páginas", "T4a-9: as leituras públicas `botoes()` e `paginas()`", EDI,
+           "    def paginas(self):", "    def _paginas(self):"))
+    add(_m("TFJ24", "teclado", "a faixa de guias deixa de oferecer a leitura pública dos botões", "T4a-9: as leituras públicas `botoes()` e `paginas()`", EDI,
+           "    def botoes(self):", "    def _botoes(self):"))
 
     # ---- as regras ligadas à ativação (ativacao.py, ativacao_ui.py) e à janela (main_window.py, protegida pelo teste estático)
     add(_m("ATV63", "ativacao", "a tecla que o mapa JÁ TEM passa a ser recusada se for reservada (mapas antigos deixariam de salvar)",
