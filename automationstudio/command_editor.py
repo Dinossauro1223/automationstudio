@@ -162,7 +162,8 @@ class CommandDialog(QDialog):
         self.app_browse.clicked.connect(self._browse_app_executable)
         self.app_target_row=QWidget(); self.app_target_layout=QHBoxLayout(self.app_target_row); self.app_target_layout.setContentsMargins(0,0,0,0); self.app_target_layout.addWidget(self.target_combo,1); self.app_target_layout.addWidget(self.app_browse)
         self.text_edit=QTextEdit(); self.text_edit.setPlaceholderText('Digite aqui o texto que a automação deverá escrever…'); self.text_edit.setMinimumHeight(90)
-        # 25.9 (T4a, decisão T4a-11): o Tab sai do campo (um Tab dentro do texto digitado fica com Ctrl+Tab, o padrão do Qt) e o teclado não fica preso nele.
+        # 25.9 (T4a, decisão T4a-11): o Tab sai do campo e o teclado não fica preso nele. O custo: não se digita mais uma tabulação aqui (colar ainda dá;
+        # o Ctrl+Tab não a digitava nem antes, visto com a tecla sintética da rodada de testes do Actions).
         self.text_edit.setTabChangesFocus(True)
         self.text_timing_label=QLabel('Tempo calculado: 0,000 s · atraso determinístico: 0,000 s')
         self.text_timing_label.setWordWrap(True); self.text_timing_label.setStyleSheet('color:#8f96a3;font-size:12px')

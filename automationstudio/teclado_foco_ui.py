@@ -4,9 +4,9 @@ Ficha: md/FICHA_TECLADO_T4_25_9.md. A regra das guias (o que ←, →, Home, End
 `teclado_foco.py` (`acao_da_guia`); aqui ficam as peças que precisam do Qt:
 
 - `preparar_barra_do_alto`: os botões da barra do alto passam a ser paradas de Tab, e SÓ de Tab (o clique do mouse não lhes dá foco: dá-lo tirava a lista de
-  onde estava), e a faixa rolável que os guarda deixa de ser uma parada vazia. O botão que ganha o foco é trazido para a vista (T4a-2);
+  onde estava), e a faixa rolável que os guarda deixa de ser uma parada vazia. O botão que ganha o foco é trazido para a vista (T4a-2 e T4a-3);
 - `FiltroDeEnter` e `instalar_enter_nos_botoes`: o Enter aciona o botão em foco da janela principal, UMA vez, como o Espaço já faz. O Qt só o faz nos botões
-  de um diálogo (T4a-3);
+  de um diálogo (T4a-4);
 - `preparar_guias`: as guias das Configurações viram UMA parada de Tab (a guia atual: foco rolante), ←, →, Home, End e ↓ as percorrem pela regra pura, e o Tab
   anda na ordem que se vê: guias, campos de cada página na ordem do layout e botões do rodapé (T4a-6, T4a-7);
 - `foco_inicial`: o foco vai para o primeiro campo da barra lateral que acabou de abrir (T4a-8);
