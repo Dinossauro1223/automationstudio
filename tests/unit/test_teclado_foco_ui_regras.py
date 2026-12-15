@@ -78,6 +78,8 @@ class W:
         return self.isVisibleTo(None)
 
     def isAncestorOf(self, outro):
+        if not isinstance(outro, W):   # o que o Qt de mentira devolve quando ninguém o programou (um objeto sem fim de pais) não está dentro de nada
+            return False
         w = outro._pai
         while w is not None:
             if w is self:
@@ -364,6 +366,12 @@ def test_o_procurador_mais_fundo_segue_a_cadeia_inteira(monkeypatch):
     assert tfu._procurador_mais_fundo(a) is c
     assert tfu._procurador_mais_fundo(b) is c
     assert tfu._procurador_mais_fundo(c) is None
+    # uma cadeia de três passos ou mais: um laço que desse só um segundo passo pararia no meio
+    elos = [W(f"elo{i}", FORTE) for i in range(6)]
+    for de, para in zip(elos, elos[1:]):
+        de._proxy = para
+    assert tfu._procurador_mais_fundo(elos[0]) is elos[-1]
+    assert tfu._procurador_mais_fundo(elos[3]) is elos[-1]
 
 
 def test_a_politica_do_procurador_mais_fundo_decide(monkeypatch):
@@ -395,6 +403,21 @@ def test_o_widget_raiz_com_foco_vem_antes_dos_de_dentro(monkeypatch):
     filho = W("filho", FORTE, raiz)
     raiz._layout = L(filho)
     assert _nomes(tfu._campos_em_ordem(raiz)) == ["raiz", "filho"]
+
+
+class _LComBuraco(L):
+    """Um layout cujo `itemAt` devolve None no meio da faixa de índices: o contrato do Qt só o garante fora dela, mas a leitura da página não pode estourar."""
+
+    def itemAt(self, indice):
+        return None if indice == 1 else super().itemAt(indice)
+
+
+def test_um_item_de_layout_ausente_no_meio_e_pulado_e_os_campos_depois_dele_entram(monkeypatch):
+    _qt(monkeypatch)
+    raiz = W("raiz", NENHUM)
+    antes, meio, depois = W("antes", FORTE, raiz), W("meio", FORTE, raiz), W("depois", FORTE, raiz)
+    raiz._layout = _LComBuraco(antes, meio, depois)
+    assert _nomes(tfu._campos_em_ordem(raiz)) == ["antes", "depois"]
 
 
 # ================================================================================================ a ordem do Tab das guias
@@ -510,6 +533,19 @@ def test_a_primeira_parada_de_um_painel_sem_parada_e_nenhuma(monkeypatch):
     assert tfu._primeira_parada(vazio) is None
 
 
+def test_a_primeira_parada_nao_sai_do_painel_nem_quando_a_corrente_segue_para_uma_parada_de_fora(monkeypatch):
+    """A corrente de foco é uma só para a janela: depois dos widgets do painel vêm os de fora, e um botão de fora NÃO é o primeiro campo do painel."""
+    _qt(monkeypatch)
+    painel = W("painel", NENHUM)
+    rotulo = W("rotulo", NENHUM, painel)
+    de_fora = W("botao de fora", FORTE)
+    _Cadeia([painel, rotulo, de_fora])
+    assert tfu._primeira_parada(painel) is None
+    com_campo = W("campo", FORTE, painel)
+    _Cadeia([painel, rotulo, de_fora, com_campo])   # o de fora vem antes do campo do painel na corrente
+    assert tfu._primeira_parada(painel) is com_campo
+
+
 def test_foco_inicial_poe_o_foco_na_primeira_parada(monkeypatch):
     _qt(monkeypatch)
     janela = _configuracoes(0)
@@ -547,6 +583,25 @@ def test_foco_inicial_com_o_painel_escondido_ou_destruido_nao_faz_nada_nem_regis
     assert registros == []
 
 
+def test_foco_inicial_de_um_painel_sem_parada_nao_pede_foco_e_diz_que_nao_poz(monkeypatch):
+    _qt(monkeypatch)
+    monkeypatch.setattr(tfu, "QApplication", types.SimpleNamespace(focusWidget=lambda: None))
+    vazio = W("vazio", NENHUM)
+    rotulo = W("rotulo", NENHUM, vazio)
+    _Cadeia([vazio, rotulo])
+    assert tfu.foco_inicial(vazio) is False
+    assert vazio.focos_pedidos == [] and rotulo.focos_pedidos == []
+
+
+def test_foco_inicial_com_erro_registra_e_diz_que_nao_poz_o_foco(monkeypatch):
+    _qt(monkeypatch)
+    registros = []
+    monkeypatch.setattr(tfu, "_registrar", lambda onde, erro: registros.append((onde, type(erro).__name__)))
+    monkeypatch.setattr(tfu, "QApplication", types.SimpleNamespace(focusWidget=lambda: 1 / 0))
+    assert tfu.foco_inicial(W("painel", NENHUM)) is False
+    assert registros == [("foco_inicial", "ZeroDivisionError")]
+
+
 @pytest.mark.parametrize("atual", range(len(PAGINAS)), ids=PAGINAS)
 def test_a_seta_para_baixo_entra_no_primeiro_campo_da_pagina_inclusive_na_caixa_numerica(atual, monkeypatch):
     """A regressão do achado: na página "Execução" o primeiro campo é uma caixa numérica, e o ↓ tem de cair NELA (o foco vai ao campo de dentro), não no campo seguinte."""
@@ -559,6 +614,22 @@ def test_a_seta_para_baixo_entra_no_primeiro_campo_da_pagina_inclusive_na_caixa_
     assert len(pedidos) == 1 and pedidos[0].focos_pedidos == [_QT.TabFocusReason]
     primeiro = janela.campos[atual][0]
     assert pedidos[0].nome in (primeiro, f"{primeiro} (caixa)")
+
+
+@pytest.mark.parametrize("primeiro", ["desabilitado", "so_clique", "escondido"], ids=["desabilitado", "so_clique", "escondido"])
+def test_a_seta_para_baixo_pula_o_campo_em_que_o_tab_nao_para(primeiro, monkeypatch):
+    """O ↓ vai ao primeiro campo em que o Tab PARA: o que está desabilitado, escondido ou só aceita clique fica para trás, mesmo vindo antes no layout."""
+    _qt(monkeypatch)
+    pagina = W("pagina", NENHUM)
+    ruim = {"desabilitado": W("desabilitado", FORTE, pagina, habilitado=False), "so_clique": W("so_clique", CLIQUE, pagina),
+            "escondido": W("escondido", FORTE, pagina, visivel=False)}[primeiro]
+    bom = W("bom", FORTE, pagina)
+    pagina._layout = L(ruim, bom)
+    _Cadeia([pagina, ruim, bom])
+    faixa = types.SimpleNamespace(currentIndex=lambda: 0, paginas=lambda: [pagina])
+    tfu._TeclasDasGuias._entrar(types.SimpleNamespace(_guias=faixa, _botoes=[W("guia", FORTE)]))
+    assert ruim.focos_pedidos == []
+    assert bom.focos_pedidos == [_QT.TabFocusReason]
 
 
 def test_a_seta_para_baixo_numa_pagina_sem_campo_nao_faz_nada(monkeypatch):
@@ -617,6 +688,17 @@ def test_devolver_o_foco_so_devolve_quem_estava_na_barra_e_a_tabela_pode_receber
     janela, tabela, _foco = _janela_da_barra("fora", tabela_visivel, tabela_habilitada)
     assert tfu.devolver_o_foco(janela, estava) is devolve
     assert tabela.focos_pedidos == ([_QT.OtherFocusReason] if devolve else [])
+
+
+@pytest.mark.parametrize("estava, foco_agora, devolve", [(True, "fora", True), (False, "dentro", False)],
+                         ids=["estava_na_barra_e_agora_o_foco_esta_fora", "nao_estava_e_agora_o_foco_esta_na_barra"])
+def test_devolver_o_foco_vale_a_resposta_dada_e_nao_o_foco_de_agora(estava, foco_agora, devolve, monkeypatch):
+    """A janela pergunta ANTES do hide() e passa a resposta: depois do hide o Qt já levou o foco para outro lugar, e a pergunta refeita daria outra resposta."""
+    _qt(monkeypatch)
+    janela, tabela, escolhido = _janela_da_barra(foco_agora)
+    monkeypatch.setattr(tfu, "QApplication", types.SimpleNamespace(focusWidget=lambda: escolhido))
+    assert tfu.devolver_o_foco(janela, estava) is devolve
+    assert bool(tabela.focos_pedidos) is devolve
 
 
 @pytest.mark.parametrize("foco, devolve", [("dentro", True), ("fora", False)], ids=["dentro", "fora"])

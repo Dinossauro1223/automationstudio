@@ -11,9 +11,10 @@ diz qual. Quase tudo aqui é "uma linha no lugar certo", e o lugar importa:
 - abrir qualquer das duas barras laterais pede o foco inicial ADIADO (`QTimer.singleShot(0, ...)`: a barra anima, e o fim da animação não roda
   quando ela já está aberta);
 - fechar devolve o foco à lista nos DOIS caminhos de fechamento, e no animado só quando NÃO há outra barra pendente (a troca de editar para
-  adicionar fecha e abre de novo: devolver o foco no meio roubaria o foco do editor que vai abrir);
-- as Configurações preparam as guias no FIM do `__init__` (depois do rodapé existir, para a ordem de Tab incluí-lo) e a faixa oferece as leituras
-  públicas `botoes()` e `paginas()`;
+  adicionar fecha e abre de novo: devolver o foco no meio roubaria o foco do editor que vai abrir); e a pergunta "o foco estava na barra?" é feita ANTES
+  do `hide()`, nos dois caminhos (depois dele o Qt já levou o foco para outro widget e a pergunta perde a resposta);
+- as Configurações preparam as guias no FIM do `__init__` (depois do rodapé existir, para a ordem de Tab incluí-lo), passando o rodapé (`depois=(self.buttons,)`),
+  e a faixa oferece as leituras públicas `botoes()` e `paginas()`;
 - a lista de comandos não navega por Tab entre células (`setTabKeyNavigation(False)`) e o ramo do Tab do filtro da tabela sumiu, enquanto o do
   delegado de edição (a edição de célula confirma e anda no Tab, como numa planilha) continua;
 - o campo "Texto:" da barra de comando deixa o Tab sair (`setTabChangesFocus(True)`: T4a-11, a descoberta da rodada vermelha de 2026-12-10, em que o Tab
@@ -136,6 +137,32 @@ def devolve_no_fechamento_imediato(fechar) -> bool:
     return False
 
 
+def pergunta_antes_do_hide(animar) -> bool:
+    """Em `done()` de `_animate_command_sidebar`: `foco_na_barra(self)` vem ANTES de `self.command_sidebar.hide()` (depois do hide o Qt já levou o foco para outro widget)."""
+    feito = _funcao(animar, "done")
+    perguntas = _linhas_da_chamada(feito, "foco_na_barra")
+    escondidas = _linhas_da_chamada(feito, "self.command_sidebar.hide")
+    return bool(perguntas and escondidas and perguntas[0] < escondidas[0])
+
+
+def devolve_antes_do_hide(fechar) -> bool:
+    """Em `_close_command_sidebar`, no ramo `if immediate:`: `devolver_o_foco(...)` vem ANTES de `self.command_sidebar.hide()` (com a barra à vista a pergunta tem resposta)."""
+    for no in ast.walk(fechar) if fechar is not None else ():
+        if isinstance(no, ast.If) and isinstance(no.test, ast.Name) and no.test.id == "immediate":
+            devolve = [linha for item in no.body for linha in _linhas_da_chamada(item, "devolver_o_foco")]
+            escondem = [linha for item in no.body for linha in _linhas_da_chamada(item, "self.command_sidebar.hide")]
+            return bool(devolve and escondem and devolve[0] < escondem[0])
+    return False
+
+
+def passa_o_rodape(metodo) -> bool:
+    """`preparar_guias(..., depois=(self.buttons,))` dentro do método: os botões do rodapé entram na ordem do Tab, depois dos campos da última página."""
+    for no in ast.walk(metodo) if metodo is not None else ():
+        if _nome_da_chamada(no) == "preparar_guias":
+            return any(chave.arg == "depois" and _cita(chave.value, "buttons") for chave in no.keywords)
+    return False
+
+
 def desliga_o_tab_entre_celulas(inicio) -> bool:
     """`self.table.setTabKeyNavigation(False)` no `__init__` da lista."""
     return any(_nome_da_chamada(no) == "self.table.setTabKeyNavigation" and len(no.args) == 1 and isinstance(no.args[0], ast.Constant) and no.args[0].value is False
@@ -175,6 +202,8 @@ class MainWindow:
             if opening:
                 pass
             else:
+                estava = foco_na_barra(self)
+                self.command_sidebar.hide()
                 pending = None
                 if pending:
                     QTimer.singleShot(20, self._show_settings_sidebar)
@@ -182,7 +211,12 @@ class MainWindow:
                     devolver_o_foco(self)
     def _close_command_sidebar(self, immediate=False):
         if immediate:
-            devolver_o_foco(self); return
+            devolver_o_foco(self)
+            self.command_sidebar.hide(); return
+class AppSettingsDialog:
+    def __init__(self):
+        self.buttons = 1
+        preparar_guias(tabs, depois=(self.buttons,))
 class CommandTableWidget:
     def __init__(self):
         self.table.setTabKeyNavigation(False)
@@ -234,8 +268,34 @@ def test_o_verificador_exige_a_devolucao_no_ramo_sem_pendencia_e_no_fechamento_i
     assert not devolve_so_sem_pendencia(_metodo(fora_do_else, "MainWindow", "_animate_command_sidebar")), "devolver sempre roubaria o foco do editor que vai abrir"
     no_ramo_certo_mas_sem_chamada = _sintetico("                    devolver_o_foco(self)", "                    pass")
     assert not devolve_so_sem_pendencia(_metodo(no_ramo_certo_mas_sem_chamada, "MainWindow", "_animate_command_sidebar"))
-    sem_imediato = _sintetico("devolver_o_foco(self); return", "return")
+    sem_imediato = _sintetico("devolver_o_foco(self)\n            self.command_sidebar.hide(); return", "self.command_sidebar.hide(); return")
     assert not devolve_no_fechamento_imediato(_metodo(sem_imediato, "MainWindow", "_close_command_sidebar"))
+
+
+def test_o_verificador_exige_que_o_foco_se_decida_antes_do_hide_nos_dois_caminhos_de_fechamento():
+    janela = _sintetico()
+    assert pergunta_antes_do_hide(_metodo(janela, "MainWindow", "_animate_command_sidebar"))
+    assert devolve_antes_do_hide(_metodo(janela, "MainWindow", "_close_command_sidebar"))
+    pergunta_depois = _sintetico("estava = foco_na_barra(self)\n                self.command_sidebar.hide()", "self.command_sidebar.hide()\n                estava = foco_na_barra(self)")
+    assert not pergunta_antes_do_hide(_metodo(pergunta_depois, "MainWindow", "_animate_command_sidebar")), "depois do hide o Qt já levou o foco para outro widget"
+    sem_pergunta = _sintetico("estava = foco_na_barra(self)", "estava = None")
+    assert not pergunta_antes_do_hide(_metodo(sem_pergunta, "MainWindow", "_animate_command_sidebar"))
+    sem_hide = _sintetico("self.command_sidebar.hide()\n                pending = None", "pending = None")
+    assert not pergunta_antes_do_hide(_metodo(sem_hide, "MainWindow", "_animate_command_sidebar")), "sem o hide() não há o que comparar: o teste recusa, e quem muda o hide troca o teste junto"
+    devolve_depois = _sintetico("devolver_o_foco(self)\n            self.command_sidebar.hide(); return", "self.command_sidebar.hide()\n            devolver_o_foco(self); return")
+    assert not devolve_antes_do_hide(_metodo(devolve_depois, "MainWindow", "_close_command_sidebar"))
+    sem_devolucao = _sintetico("devolver_o_foco(self)\n            self.command_sidebar.hide(); return", "self.command_sidebar.hide(); return")
+    assert not devolve_antes_do_hide(_metodo(sem_devolucao, "MainWindow", "_close_command_sidebar"))
+    assert not pergunta_antes_do_hide(None) and not devolve_antes_do_hide(None)
+
+
+def test_o_verificador_ve_se_o_rodape_e_passado_as_guias():
+    inicio = _metodo(_sintetico(), "AppSettingsDialog", "__init__")
+    assert passa_o_rodape(inicio)
+    for de, para in (("depois=(self.buttons,)", "depois=()"), ("depois=(self.buttons,)", "rodape=(self.buttons,)"), ("depois=(self.buttons,)", "(self.buttons,)"),
+                     (", depois=(self.buttons,)", ""), ("preparar_guias(tabs, depois=(self.buttons,))", "pass")):
+        assert not passa_o_rodape(_metodo(_sintetico(de, para), "AppSettingsDialog", "__init__")), (de, para)
+    assert not passa_o_rodape(None)
 
 
 def test_o_verificador_acha_o_tab_da_tabela_e_o_do_delegado_e_o_tab_entre_celulas_desligado():
@@ -327,11 +387,21 @@ def test_fechar_as_barras_laterais_devolve_o_foco_a_lista_nos_dois_caminhos():
         "_close_command_sidebar(immediate=True) devia chamar devolver_o_foco(self)")
 
 
+def test_o_foco_se_decide_antes_do_hide_nos_dois_caminhos_de_fechamento():
+    fonte = _ler(JANELA)
+    assert pergunta_antes_do_hide(_metodo(fonte, "MainWindow", "_animate_command_sidebar")), (
+        "o done() do fechamento animado devia chamar foco_na_barra(self) ANTES de self.command_sidebar.hide(): o hide() joga o foco para um widget qualquer e a pergunta "
+        "\"o foco estava na barra?\" deixa de ter resposta (T4a-8)")
+    assert devolve_antes_do_hide(_metodo(fonte, "MainWindow", "_close_command_sidebar")), (
+        "_close_command_sidebar(immediate=True) devia chamar devolver_o_foco(...) ANTES de self.command_sidebar.hide(), com a barra e o foco ainda onde estavam (T4a-8)")
+
+
 def test_as_configuracoes_preparam_as_guias_e_a_faixa_oferece_as_leituras_publicas():
     fonte = _ler(EDITOR)
     inicio = _metodo(fonte, "AppSettingsDialog", "__init__")
     preparar = _linhas_da_chamada(inicio, "preparar_guias")
     assert preparar, "AppSettingsDialog.__init__ não chama preparar_guias (T4a-6 e T4a-7)"
+    assert passa_o_rodape(inicio), "preparar_guias devia receber `depois=(self.buttons,)`: sem isso o Tab não chega aos botões do rodapé (T4a-7)"
     rodape = [no.lineno for no in ast.walk(inicio) if isinstance(no, ast.Assign) and any(_nome_pontuado(alvo) == "self.buttons" for alvo in no.targets)]
     assert rodape and preparar[-1] > rodape[0], "preparar_guias precisa vir DEPOIS de self.buttons existir: a ordem de Tab das Configurações inclui os botões do rodapé"
     faltam = sorted({"botoes", "paginas"} - _metodos(fonte, "ScrollableTabWidget"))
