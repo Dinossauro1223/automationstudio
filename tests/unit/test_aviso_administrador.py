@@ -209,7 +209,31 @@ def test_a_pseudo_alca_do_programa_nao_e_fechada():
 
 
 def test_meu_pid_e_o_do_processo_atual():
-    assert MundoWindows().criar_sonda().meu_pid() == os.getpid()
+    """A sonda de PRODUÇÃO (a classe de verdade, sobre as DLLs falsas) responde o PID do processo em que roda."""
+    mundo = MundoWindows()
+    sonda = SondaWindows(user32=mundo.user32, kernel32=mundo.kernel32, advapi32=mundo.advapi32, ultimo_erro=lambda: mundo.erro)
+    assert sonda.meu_pid() == os.getpid()
+
+
+def test_o_mundo_simulado_responde_o_pid_do_programa_dele_e_nao_o_do_processo_de_teste(monkeypatch):
+    """O PID do pytest de verdade é sorteado pelo sistema: o programa DENTRO do mundo simulado tem PID próprio (o do mundo)."""
+    monkeypatch.setattr(os, "getpid", lambda: 4321)
+    assert MundoWindows(meu_pid=77).criar_sonda().meu_pid() == 77
+    mundo = MundoWindows()
+    assert mundo.criar_sonda().meu_pid() == mundo.meu_pid != 4321
+
+
+@pytest.mark.parametrize("pid_real", [111, 222, 321, 333, 500, 600, 654])
+def test_o_vigia_avisa_mesmo_quando_o_pid_real_do_teste_e_o_de_um_processo_do_cenario(pid_real, monkeypatch):
+    """O vigia ignora a janela do PRÓPRIO programa. Se o mundo simulado respondesse o PID real do teste, um processo inventado com o mesmo número viraria "o próprio
+    programa" e o aviso sumiria: foi o que derrubou a suíte numa rodada em que o pytest ganhou o PID 500 (os cenários inventam 111, 222, 321, 333, 500, 600 e 654)."""
+    monkeypatch.setattr(os, "getpid", lambda: pid_real)
+    mundo = MundoWindows(eu_elevado=False)
+    mundo.adicionar_processo(pid_real, "Taskmgr.exe", elevado=True)
+    mundo.adicionar_janela(11, pid_real, na_frente=True)
+    aviso = VigiaDeElevacao(mundo.criar_sonda(), relogio=FakeClock().monotonic).olhar()
+    assert aviso is not None, f"sem aviso com o PID do processo de teste igual a {pid_real}"
+    assert (aviso.situacao, aviso.pid, aviso.nome, aviso.onde) == (Situacao.BLOQUEADA, pid_real, "Taskmgr.exe", ONDE_FRENTE)
 
 
 def test_janela_da_frente():

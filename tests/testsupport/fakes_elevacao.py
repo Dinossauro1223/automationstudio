@@ -13,10 +13,9 @@ assinaturas. O mundo também registra as chamadas, os acessos pedidos e as alça
 """
 from __future__ import annotations
 
-import os
-
 from automationstudio.elevacao import Elevacao
 
+PID_DO_PROGRAMA_NO_MUNDO = 100   # o PID do programa DENTRO do mundo simulado; nenhum cenário inventa um processo com este número
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 TOKEN_QUERY = 0x0008
 CLASSE_TOKEN_ELEVATION = 20
@@ -49,7 +48,7 @@ class _Dll:
 class MundoWindows:
     def __init__(self, eu_elevado: bool = False, meu_pid: int | None = None) -> None:
         self.eu_elevado = eu_elevado
-        self.meu_pid = meu_pid if meu_pid is not None else os.getpid()
+        self.meu_pid = meu_pid if meu_pid is not None else PID_DO_PROGRAMA_NO_MUNDO
         self.token_proprio_falha = 0          # erro a devolver ao abrir o token do próprio programa (0 = funciona)
         self.processos: dict[int, dict] = {}  # pid -> {nome, elevado, abrir, token, info}
         self.janelas: dict[int, int] = {}     # hwnd -> pid
@@ -85,9 +84,17 @@ class MundoWindows:
             self.janela_no_ponto[sob_o_cursor] = hwnd
 
     def criar_sonda(self):
+        """A `SondaWindows` de produção sobre as DLLs falsas, só que o PID "do próprio programa" é o do MUNDO (`meu_pid`) e não o `os.getpid()` do pytest: o PID real é
+        sorteado pelo sistema e pode coincidir com um PID inventado num cenário (o vigia ignora a janela do próprio programa, e o aviso sumiria). O `os.getpid()` de
+        produção é coberto por `test_meu_pid_e_o_do_processo_atual`, que usa a `SondaWindows` sem esta troca."""
         from automationstudio.elevacao import SondaWindows
-        return SondaWindows(user32=self.user32, kernel32=self.kernel32, advapi32=self.advapi32,
-                            ultimo_erro=lambda: self.erro)
+        mundo = self
+
+        class _SondaNoMundo(SondaWindows):
+            def meu_pid(self) -> int:
+                return mundo.meu_pid
+
+        return _SondaNoMundo(user32=self.user32, kernel32=self.kernel32, advapi32=self.advapi32, ultimo_erro=lambda: self.erro)
 
     def alcas_abertas(self) -> list[tuple]:
         return list(self.alcas.values())
