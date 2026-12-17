@@ -1991,10 +1991,11 @@ def catalogo() -> list[Mutante]:
     add(_m("TKL122", "teclado", "a ligação retém também as teclas SEM Ctrl nem Alt durante a criação", "A8: só Ctrl/Alt + tecla são retidos (o resto é digitar)", TKL,
            L("        if not (tecla.ctrl or tecla.alt):", "            return False", "        if tecla.ctrl and tecla.nome.upper() in _DESFAZER_E_REFAZER:"),
            L("        if False:", "            return False", "        if tecla.ctrl and tecla.nome.upper() in _DESFAZER_E_REFAZER:")))
+    # (T4b) o `if not (tecla.ctrl or tecla.alt):` também abre o `combinacao_chegou`, que devolve sem valor: as duas linhas (com o `return False`) ancoram o de `reter_combinacao`
     add(_m("TKL123", "teclado", "a combinação com Alt deixa de ser retida na criação", "A8: Alt + tecla também é retida", TKL,
-           "        if not (tecla.ctrl or tecla.alt):", "        if not tecla.ctrl:"))
+           L("        if not (tecla.ctrl or tecla.alt):", "            return False"), L("        if not tecla.ctrl:", "            return False")))
     add(_m("TKL124", "teclado", "a combinação com Ctrl deixa de ser retida na criação (Ctrl+V colaria ao lado do provisório)", "A8: Ctrl + tecla é retida (Ctrl+V e Ctrl+X)", TKL,
-           "        if not (tecla.ctrl or tecla.alt):", "        if not tecla.alt:"))
+           L("        if not (tecla.ctrl or tecla.alt):", "            return False"), L("        if not tecla.alt:", "            return False")))
     add(_m("TKL125", "teclado", "o Ctrl+Z e o Ctrl+Y também são retidos (a janela não os vê e a criação não é cancelada)", "A8: Ctrl+Z e Ctrl+Y seguem para a janela cancelar a criação", TKL,
            "        if tecla.ctrl and tecla.nome.upper() in _DESFAZER_E_REFAZER:", "        if False:"))
     add(_m("TKL126", "teclado", "só o Ctrl+Z segue; o Ctrl+Y é retido", "A8: Ctrl+Y também segue", TKL,
