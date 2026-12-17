@@ -1345,3 +1345,116 @@ def test_o_comando_novo_de_tipo_sem_conteudo_simples_e_erro(tipo):
     with pytest.raises(ValueError):
         c.abrir_novo(T0, _info(tipo=tipo))
     assert c.estado == Estado.NAVEGANDO and c.novo is False and c.linha is None
+
+
+# ================================================================================================ A8c (T4b-8): a combinação que chega retira o modificador proposto
+# O Ctrl (ou o Alt) sozinho que antecede a letra de uma combinação chega ao controlador como uma tecla comum e, na captura de uma tecla, vira PROPOSTA (Ctrl, Alt e
+# AltGr são teclas válidas de um comando). A combinação em si, a letra com Ctrl e/ou Alt, nunca chega a `pressionar`: a ligação a deixa para o Qt (ou a retém, com um
+# comando novo no ar). Ela chega a `combinacao_chegou`, que retira a proposta quando ela era só um modificador: ele era o começo da combinação, não a tecla que o dono
+# quer. Até o T3b isto era o limite A8c, descrito (e não corrigido) por testes `test_limite_conhecido_*`; a regra nova os substituiu (md/FICHA_TECLADO_T4B_25_9.md, T4b-8).
+DICA_DA_RETIRADA = "Aperte a nova tecla  ·  Esc cancela (para gravar a própria Esc, aperte Shift+Esc)"
+MODIFICADORES_QUE_SAEM = ["CTRL", "ALT", "ALTGR"]
+COMBINACOES_QUE_CHEGAM = [Tecla("V", "v", ctrl=True), Tecla("Z", "z", alt=True), Tecla("Q", "q", ctrl=True, alt=True), Tecla("T", "T", ctrl=True, shift=True),
+                          Tecla("SHIFT", ctrl=True), Tecla("ALT", ctrl=True), Tecla("CTRL", alt=True), Tecla("F4", alt=True), Tecla("1", "1", ctrl=True),
+                          Tecla("", ",", ctrl=True)]
+CTRL_V = COMBINACOES_QUE_CHEGAM[0]
+
+
+def _com_proposta(nome, linha=None, quando=1.0):
+    """Um controlador na captura de uma tecla, com `nome` já proposto: o que o toque da tecla sozinha faz."""
+    linha = linha or _info()
+    c = _em_tecla(linha)
+    c.pressionar(Tecla(nome), T0 + quando, linha)
+    assert c.estado == Estado.TECLA and c.proposta == nome
+    return c
+
+
+@pytest.mark.parametrize("combinacao", COMBINACOES_QUE_CHEGAM, ids=[chave_da_tecla(t) for t in COMBINACOES_QUE_CHEGAM])
+@pytest.mark.parametrize("modificador", MODIFICADORES_QUE_SAEM)
+def test_a_combinacao_que_chega_retira_a_proposta_que_era_so_o_modificador(modificador, combinacao):
+    c = _com_proposta(modificador)
+    assert c.combinacao_chegou(combinacao) == Resposta(False, (MostrarValor(""), Dica(DICA_DA_RETIRADA)))
+    assert (c.proposta, c.estado, c.linha, c.novo) == ("", Estado.TECLA, 2, False), "só a proposta sai: a captura continua aberta, no mesmo comando"
+
+
+def test_a_retirada_vale_no_comando_novo_e_a_dica_e_a_do_novo():
+    c, linha = _novo_em(InputType.KEY)
+    c.pressionar(Tecla("CTRL"), T0 + 1.0, linha)
+    assert c.proposta == "CTRL"
+    assert c.combinacao_chegou(CTRL_V) == Resposta(False, (MostrarValor(""), Dica(DICA_NOVO_TECLA)))
+    assert (c.proposta, c.estado, c.linha, c.novo) == ("", Estado.TECLA, LINHA_NOVA, True)
+
+
+def test_a_dica_da_retirada_nao_promete_o_enter_duplo_que_ja_nao_vale():
+    """O toque do modificador já foi "outra tecla": o Enter logo depois, mesmo dentro dos 0,4 s, é a tecla Enter proposta e não o tempo apertado. A dica da
+    abertura oferece o Enter duplo; a da retirada não pode prometer o que não vale mais."""
+    linha = _info(tempo_editavel=True)
+    assert "Enter, Enter" in dica_do_estado(Estado.TECLA, linha)
+    c = _com_proposta("CTRL", linha, quando=0.1)
+    assert "Enter, Enter" not in _efeito(c.combinacao_chegou(CTRL_V), Dica).texto
+    r = c.pressionar(ENTER, T0 + 0.2, linha)
+    assert c.estado == Estado.TECLA and c.proposta == "ENTER" and ProporTecla("ENTER") in r.efeitos
+
+
+@pytest.mark.parametrize("proposta", ["F", "1", "SHIFT", "SPACE", "LEFT", "F13"])
+def test_uma_proposta_que_nao_e_ctrl_nem_alt_fica_quando_a_combinacao_chega(proposta):
+    """O Shift não entra: a letra com Shift é a tecla que se quer propor (chega a `pressionar`), e as outras propostas foram escolhidas de propósito."""
+    c = _com_proposta(proposta)
+    assert c.combinacao_chegou(CTRL_V) == Resposta(False, ()) and c.proposta == proposta
+    assert c.pressionar(Tecla(proposta), T0 + 2.0, _info()).efeitos == (AplicarAlvo(2, proposta), Desmarcar()), "e ela continua valendo: a mesma tecla de novo a confirma"
+
+
+def test_sem_proposta_a_combinacao_nao_faz_nada():
+    c = _em_tecla()
+    assert c.combinacao_chegou(CTRL_V) == Resposta(False, ())
+    assert (c.proposta, c.estado) == ("", Estado.TECLA)
+
+
+@pytest.mark.parametrize("estado", [Estado.NAVEGANDO, Estado.TEXTO, Estado.APLICATIVO, Estado.BOTAO, Estado.TEMPO, Estado.ESPERA],
+                         ids=["navegando", "texto", "aplicativo", "botao", "tempo", "espera"])
+def test_fora_da_captura_da_tecla_a_combinacao_nao_faz_nada(estado):
+    c = _em(estado, _linha_do_estado(estado))
+    antes = (c.estado, c.linha, c.novo, c.proposta, c.botao, c.valor)
+    assert c.combinacao_chegou(CTRL_V) == Resposta(False, ())
+    assert (c.estado, c.linha, c.novo, c.proposta, c.botao, c.valor) == antes
+
+
+@pytest.mark.parametrize("tecla", [Tecla("V", "v"), Tecla("V", "V", shift=True), Tecla("ENTER"), Tecla("CTRL"), Tecla("ALT"), Tecla("SHIFT"), Tecla("", ",")],
+                         ids=["v", "shift+v", "enter", "ctrl", "alt", "shift", "virgula"])
+def test_uma_tecla_sem_ctrl_nem_alt_nao_e_combinacao_e_nao_retira_nada(tecla):
+    """O `Tecla` do próprio Ctrl vem com `ctrl=False` (teclado_teclas.py): o toque do modificador nunca é "a combinação que chegou"."""
+    c = _com_proposta("CTRL")
+    assert c.combinacao_chegou(tecla) == Resposta(False, ()) and c.proposta == "CTRL"
+
+
+def test_depois_da_retirada_a_captura_segue_normalmente():
+    c = _com_proposta("CTRL")
+    c.combinacao_chegou(CTRL_V)
+    r = c.pressionar(Tecla("X"), T0 + 2.0, _info())
+    assert _tipos(r) == [ProporTecla, Bip, Dica] and c.proposta == "X"
+    assert c.pressionar(Tecla("X"), T0 + 2.5, _info()).efeitos == (AplicarAlvo(2, "X"), Desmarcar())
+
+
+def test_depois_da_retirada_o_esc_cancela_como_sempre():
+    c = _com_proposta("ALT")
+    c.combinacao_chegou(Tecla("F4", alt=True))
+    assert c.pressionar(ESC, T0 + 2.0, _info()).efeitos == (Cancelar(),) and c.estado == Estado.NAVEGANDO
+
+
+@pytest.mark.parametrize("modificador", ["CTRL", "ALT"])
+def test_o_modificador_apertado_de_novo_sem_combinacao_continua_confirmando(modificador):
+    """A regra que NÃO mudou: quem quer o Ctrl (ou o Alt) como a tecla do comando o aperta duas vezes, sem combinação no meio."""
+    c = _com_proposta(modificador)
+    assert c.pressionar(Tecla(modificador), T0 + 2.0, _info()).efeitos == (AplicarAlvo(2, modificador), Desmarcar())
+
+
+@pytest.mark.parametrize("modificador", MODIFICADORES_QUE_SAEM)
+def test_o_modificador_de_uma_combinacao_seguinte_nao_confirma_o_da_anterior(modificador):
+    """O que a A8c descrevia: o toque do modificador da 2ª combinação era "a mesma tecla de novo" e confirmava o da 1ª. Com a retirada ele só propõe de novo."""
+    c = _com_proposta(modificador)
+    for vez in range(4):
+        c.combinacao_chegou(CTRL_V)
+        r = c.pressionar(Tecla(modificador), T0 + 2.0 + vez, _info())
+        assert not any(isinstance(e, AplicarAlvo) for e in r.efeitos), f"a combinação nº {vez + 2} confirmou {modificador}"
+        assert _tipos(r) == [ProporTecla, Bip, Dica] and c.proposta == modificador
+    assert c.estado == Estado.TECLA

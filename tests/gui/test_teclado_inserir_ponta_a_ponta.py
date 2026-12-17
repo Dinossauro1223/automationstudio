@@ -14,8 +14,10 @@ mudança de seleção, o clique REAL do mouse e a perda do foco cancelam sem dei
 selecionada a linha clicada e não a vizinha; que o `B` abre a barra lateral no lugar do botão ＋; que o `Ctrl+,` abre as configurações; que o ▶ no meio da criação
 não executa o provisório; que o comando novo do teclado e o da barra lateral, na janela de verdade, saem iguais (inclusive o início) com os padrões do núcleo
 trocados; e que o Ctrl+Z, o Ctrl+Y, o salvar, a edição na linha do tempo e a troca de mapa no meio da criação a CANCELAM em vez de levar o provisório para o
-histórico, o arquivo ou o outro mapa, e que o Ctrl+V e o Ctrl+X, com a criação no ar, são retidos (e agem como sempre sem ela) (A8). Um teste descreve, sem corrigir, o
-limite conhecido A8c: o toque do Ctrl sozinho que antecede a letra de uma combinação é proposto como a tecla CTRL na captura, e o de uma segunda combinação o confirma.
+histórico, o arquivo ou o outro mapa, e que o Ctrl+V e o Ctrl+X, com a criação no ar, são retidos (e agem como sempre sem ela) (A8). Três testes são da A8c, que o T4b
+corrigiu (md/FICHA_TECLADO_T4B_25_9.md, T4b-8; até o T3b ela era um limite conhecido, descrito por um teste `test_limite_conhecido_*`): o toque do Ctrl sozinho que
+antecede a letra de uma combinação não fica como proposta da tecla CTRL na captura (na criação, onde a letra é retida, e na edição da tecla de um comando que já
+existe, onde o Ctrl+C vai à tabela), e o Ctrl apertado duas vezes sem letra no meio continua sendo a tecla do comando.
 
 O que NENHUM teste daqui prova, porque exige o Windows de verdade (está na conferência da rodada, md/ENTREGA_TECLADO_T3B_25_9.md): o som do bip; a aparência da linha
 provisória e da marca; a sensação de criar vários comandos em sequência; se abrir a barra lateral ou as configurações tira o foco da lista (os testes aceitam os
@@ -891,9 +893,9 @@ COMBINACOES_DA_TABELA = {"Ctrl+V": Qt.Key_V, "Ctrl+X": Qt.Key_X}
 def test_colar_e_recortar_no_meio_da_criacao_sao_retidos_e_o_esc_deixa_tudo_como_estava(combinacao, sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
     """A8: o Ctrl+V colaria os comandos copiados AO LADO do provisório, e o Ctrl+X recortaria o provisório. Com criação no ar a tabela não recebe essas teclas.
 
-    Cada combinação parte de uma criação NOVA (Insert, T) e não de uma depois da outra: o primeiro toque do Ctrl de uma combinação é uma tecla que a captura
-    PROPÕE ("CTRL"), e o Ctrl de uma segunda combinação em seguida a confirmaria (limite conhecido, A8c: o teste `test_limite_conhecido_...`, dois abaixo). O
-    contraponto, sem criação no ar, é o teste seguinte."""
+    Cada combinação parte de uma criação NOVA (Insert, T) e não de uma depois da outra: era o jeito de não esbarrar no limite A8c (o Ctrl sozinho de uma combinação
+    ficava proposto e o da seguinte o confirmava), que o T4b corrigiu; o teste `test_o_ctrl_sozinho_que_antecede_a_combinacao_e_retirado_...`, dois abaixo, faz
+    três combinações seguidas na MESMA criação. O contraponto, sem criação no ar, é o teste seguinte."""
     janela, _relogio, _bips = _preparar(abrir_janela, legacy_maps, tmp_path, monkeypatch, "Click")
     _focar(janela, 1)
     janela.command_table._copy_selected()   # a área de transferência da tabela: o comando da linha 1
@@ -934,31 +936,70 @@ def test_sem_criacao_no_ar_o_ctrl_v_cola_e_o_ctrl_x_recorta_como_sempre(combinac
     assert len(_gravado(tmp_path, janela._current_map.name).commands) == quantos, "e chegou ao arquivo"
 
 
-def test_limite_conhecido_o_ctrl_sozinho_e_proposto_na_captura_e_o_ctrl_da_combinacao_seguinte_o_confirma(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
-    """LIMITE CONHECIDO (A8c), registrado de propósito: este teste descreve o que acontece, não o que seria o ideal.
+def test_o_ctrl_sozinho_que_antecede_a_combinacao_e_retirado_e_o_da_combinacao_seguinte_nao_o_confirma(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
+    """A8c CORRIGIDA (T4b-8). Antes era o limite conhecido `test_limite_conhecido_...`, que descrevia o contrário: o teclado de verdade (e o QtTest) manda o toque do
+    Ctrl SOZINHO antes da letra de uma combinação, a captura de uma tecla o propõe como a tecla do comando (T2: Ctrl, Shift e Alt são teclas válidas de um comando) e,
+    como a letra com Ctrl é retida (A8) e nunca chega à captura, a proposta ficava, e o toque de Ctrl da combinação SEGUINTE a confirmava (o dono via um comando CTRL
+    que não pediu). Agora a janela conta à ligação que a letra com Ctrl chegou e a proposta sai: o valor some, a dica volta a pedir a tecla, e a segunda combinação só
+    propõe de novo. Nada é criado. Quem quer a tecla Ctrl a aperta duas vezes sem letra no meio (teste seguinte)."""
+    janela, _relogio, bips = _preparar(abrir_janela, legacy_maps, tmp_path, monkeypatch, "Click")
+    _focar(janela, LINHA)
+    antes_foto, antes = _foto(janela._current_map), _tudo(janela, tmp_path)
+    emissoes = _espiar(janela)
+    _apertar(janela, Qt.Key_Insert)
+    _apertar(janela, Qt.Key_T)
+    pedindo_a_tecla = dica_do_estado(Estado.TECLA, novo=True)
+    assert _dica(janela) == pedindo_a_tecla and _valor(janela) == "", _estado(janela)
+    for numero, letra in ((1, Qt.Key_V), (2, Qt.Key_X), (3, Qt.Key_V)):
+        _apertar(janela, letra, Qt.ControlModifier)   # o Ctrl sozinho vira proposta (e apita); a letra com Ctrl é retida e retira a proposta
+        processar_eventos(40)
+        assert janela.teclado.editando() and _valor(janela) == "" and len(bips) == numero, f"a combinação nº {numero}: " + _estado(janela)
+        assert _dica(janela) == pedindo_a_tecla, f"a combinação nº {numero}: a dica volta a pedir a tecla. " + _estado(janela)
+        assert len(janela._current_map.commands) == len(antes_foto) + 1 and janela._current_map.commands[NOVA].enabled is False, "a letra foi retida: a lista não mudou"
+        assert emissoes == [], "nada foi confirmado nem avisou o arquivo e o histórico"
+    _apertar(janela, Qt.Key_Escape)
+    processar_eventos(40)
+    assert not janela.teclado.editando() and _foto(janela._current_map) == antes_foto, "o Esc cancela e não sobra nenhum comando CTRL. " + _estado(janela)
+    assert _tudo(janela, tmp_path) == antes and emissoes == [] and len(bips) == 3
 
-    O teclado de verdade (e o QtTest) manda o toque do Ctrl SOZINHO antes da letra de uma combinação, e a captura de uma tecla propõe o Ctrl como a tecla do comando
-    (T2: Ctrl, Shift e Alt são teclas válidas de um comando). Com a criação no ar a letra com Ctrl é retida (A8), mas a proposta "CTRL" fica; uma SEGUNDA combinação
-    com Ctrl em seguida começa por outro toque de Ctrl, que é "a mesma tecla de novo" e CONFIRMA o comando CTRL (a letra, sem criação no ar, passa a ir para a
-    tabela: foi o que o Ctrl+V seguido do Ctrl+X mostrou no Actions: o Ctrl+X recortou o comando recém-criado). Nada se perde (o Ctrl+Z desfaz o comando CTRL e os
-    comandos que já existiam não foram tocados), mas o dono pode ver um comando CTRL que não pediu. Uma mudança que reconheça o Ctrl de uma combinação tem de mexer
-    neste teste, de propósito. O limite é da captura de uma tecla desde o T2/T3a (vale também para a tecla de um comando que já existe) e não da criação pelo Insert;
-    o mesmo caso, sem o Qt, e o da tecla de um comando existente estão em tests/unit/test_teclado_ligacao.py."""
+
+def test_o_ctrl_apertado_duas_vezes_sem_letra_no_meio_continua_sendo_a_tecla_do_comando(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
+    """A regra que a A8c NÃO mudou: quem quer o Ctrl como a tecla do comando o aperta duas vezes, sem combinação no meio (o primeiro toque propõe e apita, o segundo cria)."""
     janela, _relogio, bips = _preparar(abrir_janela, legacy_maps, tmp_path, monkeypatch, "Click")
     _focar(janela, LINHA)
     antes_foto, antes = _foto(janela._current_map), _tudo(janela, tmp_path)
     _apertar(janela, Qt.Key_Insert)
     _apertar(janela, Qt.Key_T)
-    _apertar(janela, Qt.Key_V, Qt.ControlModifier)   # a 1ª combinação: o Ctrl sozinho vira proposta (e apita), o V com Ctrl é retido
+    _apertar(janela, Qt.Key_Control)
     processar_eventos(40)
     assert janela.teclado.editando() and _valor(janela) == "Tecla proposta: CTRL" and len(bips) == 1, _estado(janela)
-    assert len(janela._current_map.commands) == len(antes_foto) + 1 and janela._current_map.commands[NOVA].enabled is False, "o V foi retido: a lista não mudou"
-    _apertar(janela, Qt.Key_Control)                 # o primeiro toque da 2ª combinação: a mesma tecla de novo
+    _apertar(janela, Qt.Key_Control)
     novo = _conferir_criado(janela, tmp_path, antes_foto, K, f"Comando novo criado no #{NUMERO}: tecla CTRL. Ctrl+Z desfaz.")
     assert novo.target == "CTRL" and len(bips) == 1, "a confirmação não apita"
     janela.act_undo.trigger()
     processar_eventos(60)
     assert _foto(janela._current_map) == antes_foto and _foto(_gravado(tmp_path, janela._current_map.name)) == antes["arquivo"], "o Ctrl+Z desfaz o comando CTRL"
+
+
+def test_na_edicao_da_tecla_de_um_comando_que_ja_existe_o_ctrl_do_ctrl_c_tambem_e_retirado(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
+    """O mesmo defeito, pelo outro caminho: a captura da tecla de um comando que já existe (Enter na linha 0, a tecla F) NÃO retém as combinações, o Ctrl+C vai à tabela
+    (copia), e ainda assim o Ctrl sozinho que o antecedeu tem de sair da proposta, senão o Ctrl da combinação seguinte trocaria a tecla F por CTRL."""
+    janela, _relogio, bips = _preparar(abrir_janela, legacy_maps, tmp_path, monkeypatch, "Click")
+    assert janela._current_map.commands[0].type == K and janela._current_map.commands[0].target == "F"
+    _focar(janela, 0)
+    antes = _tudo(janela, tmp_path)
+    emissoes = _espiar(janela)
+    _apertar(janela, Qt.Key_Return)
+    assert janela.teclado.editando() and _valor(janela) == "", _estado(janela)
+    for numero in (1, 2):
+        _apertar(janela, Qt.Key_C, Qt.ControlModifier)   # o Ctrl sozinho propõe e apita; o Ctrl+C segue para a tabela (copia) e retira a proposta
+        processar_eventos(40)
+        assert janela.teclado.editando() and _valor(janela) == "" and len(bips) == numero, f"a combinação nº {numero}: " + _estado(janela)
+        assert _dica(janela) == dica_do_estado(Estado.TECLA), f"a combinação nº {numero}: a dica volta a pedir a tecla, sem o Enter duplo que já não vale. " + _estado(janela)
+        assert janela._current_map.commands[0].target == "F" and emissoes == [], "a tecla do comando não mudou"
+    _apertar(janela, Qt.Key_Escape)
+    processar_eventos(40)
+    assert not janela.teclado.editando() and _tudo(janela, tmp_path) == antes and emissoes == [], _estado(janela)
 
 
 def test_a_tecla_delete_no_botao_do_mouse_do_comando_novo_nao_exclui_o_provisorio(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):

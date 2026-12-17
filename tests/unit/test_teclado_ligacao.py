@@ -2737,70 +2737,174 @@ def test_reter_combinacao_nao_muda_o_efeito_de_tecla_pressionada_nas_combinacoes
         assert ligacao.criando_novo() is True
 
 
-# ---- LIMITE CONHECIDO (emenda A8c): o toque do Ctrl (ou do Alt) sozinho, que antecede a letra de uma combinação, é uma PROPOSTA na captura de uma tecla
-@pytest.mark.parametrize("modificador, combinacao", [("CTRL", Tecla("V", "v", ctrl=True)), ("ALT", Tecla("Z", "z", alt=True))], ids=["ctrl", "alt"])
-def test_limite_conhecido_o_modificador_sozinho_e_proposto_na_captura_e_o_da_combinacao_seguinte_o_confirma(modificador, combinacao, sem_erro_do_teclado):
-    """Este teste DESCREVE o que acontece, não o que seria o ideal (ficha, emenda A8c). O teclado de verdade manda o toque do Ctrl sozinho antes da letra de uma
-    combinação (o `Tecla` do próprio Ctrl vem com `ctrl=False`: teclado_teclas.py), e a captura de uma tecla propõe o Ctrl como a tecla do comando (T2: Ctrl, Alt e
-    Shift são teclas válidas de um comando). Com a criação no ar a letra com Ctrl é retida (A8) e nem chega à ligação, mas a proposta fica; a SEGUNDA combinação,
-    em seguida, começa por outro toque do Ctrl, que é "a mesma tecla de novo" e CONFIRMA o comando CTRL, e a letra, sem criação no ar, deixa de ser retida. Nada se
-    perde (um passo no histórico que o Ctrl+Z desfaz; os outros comandos não são tocados). Uma mudança que reconheça o Ctrl de uma combinação tem de mexer aqui."""
+# ---- A8c (T4b-8): o toque do Ctrl (ou do Alt) sozinho, que antecede a letra de uma combinação, NÃO fica como proposta na captura de uma tecla
+# Até o T3b isto era um LIMITE CONHECIDO, descrito (e não corrigido) por testes `test_limite_conhecido_*`: o teclado de verdade manda o toque do Ctrl sozinho antes da letra
+# de uma combinação (o `Tecla` do próprio Ctrl vem com `ctrl=False`: teclado_teclas.py), a captura de uma tecla o propunha como a tecla CTRL (T2: Ctrl, Alt e Shift são
+# teclas válidas de um comando) e o toque do Ctrl da combinação SEGUINTE, "a mesma tecla de novo", o CONFIRMAVA. Agora a janela conta à ligação, com `combinacao_chegou`,
+# que a letra com Ctrl e/ou Alt chegou (antes de perguntar `reter_combinacao`, que continua só respondendo), e a proposta que era só o modificador é retirada. Quem quer o
+# Ctrl como a tecla do comando o aperta duas vezes, sem combinação no meio.
+CTRL_C = Tecla("C", "c", ctrl=True)
+MODIFICADORES_E_COMBINACOES = [("CTRL", Tecla("V", "v", ctrl=True)), ("ALT", Tecla("Z", "z", alt=True)), ("ALTGR", Tecla("Q", "q", ctrl=True, alt=True))]
+IDS_DOS_MODIFICADORES = ["ctrl", "alt", "altgr"]
+
+
+@pytest.mark.parametrize("modificador, combinacao", MODIFICADORES_E_COMBINACOES, ids=IDS_DOS_MODIFICADORES)
+def test_o_modificador_que_antecede_a_combinacao_e_retirado_e_o_da_combinacao_seguinte_nao_o_confirma(modificador, combinacao, sem_erro_do_teclado):
     ligacao, porta, _ = _nova(selecionadas=(0,))
     antes = _foto_do_mapa(porta)
     _digitar(ligacao, INSERT, LETRA["T"])   # a criação de uma tecla no ar, o provisório no mapa
-    porta.esquecer()
     sozinho = Tecla(modificador)
-    assert _apertar(ligacao, sozinho) is True, "a 1ª combinação: o modificador sozinho é uma tecla da captura"
-    assert porta.chamadas == [("propor_tecla", modificador), ("bip",), ("dica", dica_do_estado(Estado.TECLA, proposta=modificador, novo=True), 0.0)]
-    assert ligacao.reter_combinacao(combinacao) is True and ligacao.criando_novo() is True, "a letra com o modificador é retida: não chega nem à ligação"
+    for numero in (1, 2, 3):
+        porta.esquecer()
+        assert _apertar(ligacao, sozinho) is True, f"a combinação nº {numero}: o modificador sozinho é uma tecla da captura"
+        assert porta.chamadas == [("propor_tecla", modificador), ("bip",), ("dica", dica_do_estado(Estado.TECLA, proposta=modificador, novo=True), 0.0)]
+        porta.esquecer()
+        ligacao.combinacao_chegou(combinacao)
+        assert porta.chamadas == [("mostrar_valor", ""), ("dica", dica_do_estado(Estado.TECLA, novo=True), 0.0)], "a proposta sai: o valor some e a dica volta a pedir a tecla"
+        porta.esquecer()
+        assert ligacao.reter_combinacao(combinacao) is True and ligacao.criando_novo() is True, "a letra com o modificador segue retida (A8)"
+        assert porta.chamadas == [] and porta.leituras == [], "perguntar não mexe em nada"
+    assert ligacao._controlador.estado == Estado.TECLA and ligacao._controlador.proposta == ""
+    assert porta.de("aplicar_alvo") == [] and porta.de("confirmar_novo") == [] and porta.emissoes == [], "nada foi confirmado"
+    assert ligacao.criando_novo() is True and ligacao.editando() is True, "a captura segue aberta, esperando a tecla do comando novo"
+    _apertar(ligacao, ESC)
+    assert ligacao.criando_novo() is False and _foto_do_mapa(porta) == antes, "o Esc cancela e não sobra nada"
+
+
+@pytest.mark.parametrize("modificador, combinacao", MODIFICADORES_E_COMBINACOES, ids=IDS_DOS_MODIFICADORES)
+def test_depois_da_retirada_a_captura_aceita_outra_tecla_e_a_cria(modificador, combinacao, sem_erro_do_teclado):
+    ligacao, porta, _ = _nova(selecionadas=(0,))
+    _digitar(ligacao, INSERT, LETRA["T"], Tecla(modificador))
+    ligacao.combinacao_chegou(combinacao)
     porta.esquecer()
-    assert _apertar(ligacao, sozinho) is True, "a 2ª combinação: o modificador sozinho de novo é a mesma tecla de novo"
+    _digitar(ligacao, TECLA_Q, TECLA_Q)
+    comando = porta.mapa.commands[1]
+    assert (comando.type, comando.target, comando.enabled) == (K, "Q", True) and porta.emissoes == [ROTULO_NOVO]
+    assert porta.chamadas[-2:] == [("dica", _criado(2, "tecla Q"), 6.0), ("suspender_atalhos", False)]
+
+
+@pytest.mark.parametrize("modificador", ["CTRL", "ALT"])
+def test_o_modificador_apertado_duas_vezes_sem_combinacao_continua_sendo_a_tecla_do_comando(modificador, sem_erro_do_teclado):
+    """A regra que NÃO mudou: quem quer o Ctrl (ou o Alt) como a tecla do comando o aperta duas vezes, sem nenhuma combinação no meio."""
+    ligacao, porta, _ = _nova(selecionadas=(0,))
+    antes = _foto_do_mapa(porta)
+    _digitar(ligacao, INSERT, LETRA["T"])
+    porta.esquecer()
+    assert _apertar(ligacao, Tecla(modificador)) is True
+    assert [chamada[0] for chamada in porta.chamadas] == ["propor_tecla", "bip", "dica"]
+    porta.esquecer()
+    assert _apertar(ligacao, Tecla(modificador)) is True
     assert porta.chamadas == [("aplicar_alvo", 1, modificador, ROTULO_NOVO), ("desmarcar",), ("confirmar_novo", ROTULO_NOVO), ("dica", DICA_NAVEGANDO, 0.0),
                               ("dica", _criado(2, f"tecla {modificador}"), 6.0), ("suspender_atalhos", False)]
-    assert ligacao.criando_novo() is False and ligacao.editando() is False
-    assert ligacao.reter_combinacao(combinacao) is False, "sem criação no ar a letra com o modificador vai para a tabela, como sempre"
     comando = porta.mapa.commands[1]
     assert (comando.type, comando.target, comando.enabled) == (K, modificador, True) and porta.emissoes == [ROTULO_NOVO]
-    assert porta.mapa.validate() == [], "o comando CTRL/ALT é válido no modelo: o limite não produz mapa inválido"
+    assert porta.mapa.validate() == [], "o comando CTRL/ALT é válido no modelo"
     assert [c.to_dict() for c in porta.mapa.commands if c.id != comando.id] == antes, "os outros comandos não foram tocados"
 
 
-def test_limite_conhecido_o_mesmo_vale_na_edicao_da_tecla_de_um_comando_que_ja_existe_desde_o_t3a(sem_erro_do_teclado):
-    """O limite acima NÃO nasceu na criação pelo Insert: é da captura de uma tecla desde o T2/T3a, e a camada 7 só o viu ao usar o Qt de verdade com combinações.
-    Editando a tecla de um comando que já existe, o Ctrl+C é entregue à janela (copia), mas o toque do Ctrl sozinho que o antecedeu ficou como proposta, e o Ctrl
-    seguinte, "a mesma tecla de novo", troca a tecla do comando (aqui, de E para CTRL). É UM passo do histórico ("Editar tecla") que o Ctrl+Z desfaz. Registrado para
-    que a correção, quando o dono decidir (candidata ao T4), mude este teste e o de cima de propósito."""
+def test_na_edicao_da_tecla_de_um_comando_que_ja_existe_o_ctrl_da_combinacao_tambem_e_retirado(sem_erro_do_teclado):
+    """A captura de uma tecla é a mesma desde o T2/T3a, com ou sem comando novo: Ctrl+C (que a tabela trata como copiar) deixava o Ctrl proposto, e o Ctrl da próxima
+    combinação trocava a tecla do comando, de E para CTRL. Agora a proposta sai a cada combinação e o comando segue com a tecla E."""
     ligacao, porta, _ = _nova(selecionadas=(0,))
-    original = porta.mapa.commands[0].target
-    assert original == "E" and porta.mapa.commands[0].type == K
+    assert porta.mapa.commands[0].type == K and porta.mapa.commands[0].target == "E"
+    antes = _foto_do_mapa(porta)
     _digitar(ligacao, ENTER)
     assert ligacao._controlador.estado == Estado.TECLA
+    for numero in (1, 2):
+        porta.esquecer()
+        assert _apertar(ligacao, Tecla("CTRL")) is True, f"a combinação nº {numero}: o toque do Ctrl é uma proposta"
+        assert [chamada[0] for chamada in porta.chamadas] == ["propor_tecla", "bip", "dica"]
+        porta.esquecer()
+        ligacao.combinacao_chegou(CTRL_C)
+        assert porta.chamadas == [("mostrar_valor", ""), ("dica", dica_do_estado(Estado.TECLA), 0.0)]
+        assert ligacao.reter_combinacao(CTRL_C) is False, "sem criação no ar a combinação segue para a tabela"
+        assert _apertar(ligacao, CTRL_C) is False, "e o Ctrl+C é da janela, como sempre"
+    assert porta.de("aplicar_alvo") == [] and porta.emissoes == [] and _foto_do_mapa(porta) == antes
+    _apertar(ligacao, ESC)
+    assert ligacao.editando() is False and _foto_do_mapa(porta) == antes
+
+
+def test_o_modificador_de_uma_combinacao_que_nao_chegou_a_ser_digitada_ainda_confirma_se_vier_de_novo(sem_erro_do_teclado):
+    """Só a combinação que CHEGA retira a proposta. Um Ctrl, um Ctrl: o dono quis o Ctrl (nenhuma letra veio no meio)."""
+    ligacao, porta, _ = _nova(selecionadas=(0,))
+    _digitar(ligacao, ENTER, Tecla("CTRL"), Tecla("CTRL"))
+    assert porta.mapa.commands[0].target == "CTRL" and ligacao.editando() is False
+
+
+def _no_estado(nome):
+    """(ligação, porta) em cada situação em que `combinacao_chegou` não tem nada a retirar."""
+    caminhos = {"parado": (0, ()), "seletor": (0, (INSERT,)), "captura": (0, (ENTER,)), "captura com F": (0, (ENTER, Tecla("F"))),
+                "captura com Shift": (0, (ENTER, Tecla("SHIFT"))), "texto": (TEXTO, (ENTER,)), "botao": (BOTAO, (ENTER,)), "programa": (PROGRAMA, (ENTER,)),
+                "tempo": (TECLA, (ENTER, ENTER)), "espera": (TECLA, (APOSTROFO,))}
+    linha, teclas = caminhos[nome]
+    ligacao, porta, _ = _nova(selecionadas=(linha,))
+    _digitar(ligacao, *teclas)
     porta.esquecer()
-    assert _apertar(ligacao, Tecla("CTRL")) is True, "o 1º toque do Ctrl: uma proposta"
-    assert [chamada[0] for chamada in porta.chamadas] == ["propor_tecla", "bip", "dica"]
-    assert _apertar(ligacao, Tecla("C", "c", ctrl=True)) is False, "o Ctrl+C é da janela, como sempre"
+    return ligacao, porta
+
+
+SITUACOES_SEM_MODIFICADOR = ["parado", "seletor", "captura", "captura com F", "captura com Shift", "texto", "botao", "programa", "tempo", "espera"]
+
+
+@pytest.mark.parametrize("situacao", SITUACOES_SEM_MODIFICADOR)
+def test_sem_modificador_proposto_a_combinacao_nao_toca_em_nada(situacao, sem_erro_do_teclado):
+    ligacao, porta = _no_estado(situacao)
+    antes = _foto(porta, ligacao)
+    for tecla in (CTRL_C, Tecla("V", "v", ctrl=True), Tecla("Z", "z", alt=True), Tecla("Q", "q", ctrl=True, alt=True), Tecla("T", "T", ctrl=True, shift=True)):
+        ligacao.combinacao_chegou(tecla)
+        assert porta.chamadas == [] and porta.leituras == [], (situacao, te.chave_da_tecla(tecla))
+    assert _foto(porta, ligacao) == antes
+
+
+@pytest.mark.parametrize("tecla", [Tecla("V", "v"), Tecla("V", "V", shift=True), ENTER, ESC, Tecla("CTRL"), Tecla("ALT"), Tecla("SHIFT"), Tecla("", ",")],
+                         ids=["v", "shift+v", "enter", "esc", "ctrl", "alt", "shift", "virgula"])
+def test_uma_tecla_sem_ctrl_nem_alt_nao_e_combinacao_mesmo_com_o_ctrl_proposto(tecla, sem_erro_do_teclado):
+    ligacao, porta, _ = _nova(selecionadas=(0,))
+    _digitar(ligacao, ENTER, Tecla("CTRL"))
     porta.esquecer()
-    assert _apertar(ligacao, Tecla("CTRL")) is True, "o toque do Ctrl da combinação seguinte confirma a proposta que ficou"
-    assert porta.chamadas[0] == ("aplicar_alvo", 0, "CTRL", "Editar tecla")
-    assert porta.mapa.commands[0].target == "CTRL" and ligacao._controlador.estado == Estado.NAVEGANDO
+    ligacao.combinacao_chegou(tecla)
+    assert porta.chamadas == [] and porta.leituras == [] and ligacao._controlador.proposta == "CTRL"
+
+
+@pytest.mark.parametrize("metodo", ["mostrar_valor", "dica"])
+def test_erro_ao_retirar_a_proposta_descarta_a_edicao_e_avisa_como_qualquer_outro(metodo, runtime_log):
+    """T3-13: a retirada é mais um efeito da porta; se ela falha a edição não fica presa e a exceção não sai (nada foi gravado, a tabela volta ao normal)."""
+    ligacao, porta, _ = _nova(selecionadas=(0,))
+    _digitar(ligacao, ENTER, Tecla("CTRL"))
+    antes = _foto_do_mapa(porta)
+    porta.falhar_em[metodo] = RuntimeError(f"falhou {metodo} de propósito")
+    ligacao.combinacao_chegou(CTRL_C)
+    assert ligacao.editando() is False and ligacao._controlador.estado == Estado.NAVEGANDO and ligacao._controlador.proposta == ""
+    assert _foto_do_mapa(porta) == antes, "nada foi gravado"
+    assert porta.ultima_dica() == MENSAGEM_DO_ERRO
+    assert any(f"falhou {metodo} de propósito" in linha for linha in runtime_log), "o erro vai para o log do Studio"
+    assert porta.relogio_ligado is False and porta.atalhos_suspensos is False, "mesmo com erro, os atalhos de automação voltam"
 
 
 # ---------------------------------------------------------------------------------------------- a varredura
 TECLAS_DA_VARREDURA = [INSERT, INSERT, INSERT, LETRA["T"], LETRA["M"], LETRA["E"], LETRA["A"], LETRA["B"], TECLA_Q, Tecla("Z", "z"),
                        ENTER, ENTER, ESC, ESC, ESQ, DIR, CIMA, BAIXO, APOSTROFO, F2, SHIFT_ENTER, Tecla("TAB"), Tecla("SHIFT"),
                        Tecla("T", "T", shift=True), Tecla("Z", "z", ctrl=True), Tecla("INSERT", shift=True), Tecla("SPACE", " ")]
+# (A8c, T4b-8) o que a varredura com combinações junta ao sorteio: os modificadores sozinhos (que a captura propõe) e as teclas que a janela conta com `combinacao_chegou`,
+# umas com Ctrl e/ou Alt (retiram a proposta do modificador) e outras sem (não são combinação e não podem retirar nada)
+MODIFICADORES_DA_VARREDURA = [Tecla("CTRL"), Tecla("ALT"), Tecla("ALTGR")]
+COMBINACOES_DA_VARREDURA = [CTRL_C, Tecla("V", "v", ctrl=True), Tecla("Z", "z", alt=True), Tecla("Q", "q", ctrl=True, alt=True), Tecla("SHIFT", ctrl=True),
+                            Tecla("T", "T", ctrl=True, shift=True), Tecla("V", "v"), Tecla("V", "V", shift=True), ENTER, Tecla("CTRL")]
 METODOS_QUE_FALHAM = ["dica", "marcar", "desmarcar", "abrir_texto", "abrir_aplicativo", "mostrar_valor", "propor_tecla", "bip", "aplicar_alvo",
                       "aplicar_texto", "aplicar_tempo", "aplicar_espera", "criar_novo", "confirmar_novo", "abrir_barra_de_novo",
                       "abrir_barra_lateral", "editar_celula", "fechar_editor"]
 ROTULOS_POSSIVEIS = {ROTULO_NOVO, "Editar tecla", "Editar botão", "Editar programa", "Editar texto", "Editar tempo apertado", "Editar espera"}
 
 
-def _varrer(seed: int, passos: int, com_falhas: bool, com_cancelamento: bool = False):
-    """`com_cancelamento` (A8) junta ao sorteio o `cancelar_o_novo` e confere, depois de cada passo, o que a janela precisa dele. Desligado, o sorteio é o
-    de sempre (as sequências das varreduras que já existiam não mudam)."""
+def _varrer(seed: int, passos: int, com_falhas: bool, com_cancelamento: bool = False, com_combinacoes: bool = False) -> int:
+    """`com_cancelamento` (A8) junta ao sorteio o `cancelar_o_novo` e confere, depois de cada passo, o que a janela precisa dele. `com_combinacoes` (A8c) junta os
+    toques do Ctrl, do Alt e do AltGr sozinhos e o `combinacao_chegou`, e confere que ele retira a proposta do modificador quando a tecla é uma combinação e que
+    não toca na porta quando não há o que retirar. Desligados, o sorteio é o de sempre (as sequências das varreduras que já existiam não mudam). Devolve quantas
+    vezes o `combinacao_chegou` retirou uma proposta."""
     azar = random.Random(seed)
     ligacao, porta, relogio = _nova(selecionadas=(0,))
     originais = _ids(porta)
+    retiradas = 0
     for _ in range(passos):
         antes_das_chamadas = len(porta.chamadas)
         era_novo = ligacao._novo or ligacao._controlador.novo or ligacao._seletor.aberto
@@ -2811,7 +2915,7 @@ def _varrer(seed: int, passos: int, com_falhas: bool, com_cancelamento: bool = F
             else:
                 porta.falhar_em[azar.choice(METODOS_QUE_FALHAM)] = RuntimeError("antes")
         if sorte < 0.55:
-            ligacao.tecla_pressionada(azar.choice(TECLAS_DA_VARREDURA), repeticao=azar.random() < 0.1)
+            ligacao.tecla_pressionada(azar.choice(TECLAS_DA_VARREDURA + (MODIFICADORES_DA_VARREDURA if com_combinacoes else [])), repeticao=azar.random() < 0.1)
         elif sorte < 0.60:
             ligacao.tecla_solta(azar.choice(["LEFT", "RIGHT", "INSERT", "T", "ENTER"]))
         elif sorte < 0.65:
@@ -2819,8 +2923,18 @@ def _varrer(seed: int, passos: int, com_falhas: bool, com_cancelamento: bool = F
         elif sorte < 0.71:
             ligacao.aplicativo_resolvido(azar.choice([None, "msedge.exe", "", "notepad.exe"]))
         elif sorte < 0.78:
-            metodo = azar.choice(["selecao_mudou", "perdeu_foco", "descartar", "ganhou_foco"] + (["cancelar_o_novo"] if com_cancelamento else []))
-            if metodo == "cancelar_o_novo":
+            metodo = azar.choice(["selecao_mudou", "perdeu_foco", "descartar", "ganhou_foco"] + (["cancelar_o_novo"] if com_cancelamento else [])
+                                 + (["combinacao_chegou"] * 3 if com_combinacoes else []))
+            if metodo == "combinacao_chegou":
+                tecla = azar.choice(COMBINACOES_DA_VARREDURA)
+                tinha, chamadas = ligacao._controlador.proposta, len(porta.chamadas)
+                ligacao.combinacao_chegou(tecla)
+                if tinha in ("CTRL", "ALT", "ALTGR") and (tecla.ctrl or tecla.alt):
+                    assert ligacao._controlador.proposta == "", f"a combinação {te.chave_da_tecla(tecla)} não retirou a proposta {tinha}"
+                    retiradas += 1
+                else:
+                    assert len(porta.chamadas) == chamadas, "sem modificador proposto (ou sem combinação) a tecla não toca na porta"
+            elif metodo == "cancelar_o_novo":
                 no_ar = ligacao.criando_novo()
                 chamadas = len(porta.chamadas)
                 assert ligacao.cancelar_o_novo() is no_ar, "devolve se havia criação no ar"
@@ -2861,6 +2975,7 @@ def _varrer(seed: int, passos: int, com_falhas: bool, com_cancelamento: bool = F
     porta.selecionadas, porta.ancora, porta.atual = [0], None, -1
     _digitar(ligacao, INSERT, LETRA["T"], TECLA_Q, TECLA_Q)
     assert len(porta.mapa.commands) == len(originais) + criados + 1 and porta.provisorio is None
+    return retiradas
 
 
 @pytest.mark.parametrize("seed", range(6))
@@ -2883,3 +2998,16 @@ def test_varredura_com_cancelamentos_da_criacao_nao_deixa_nada_para_tras(seed, s
 @pytest.mark.parametrize("seed", range(6))
 def test_varredura_com_cancelamentos_e_falhas_nao_deixa_nada_para_tras_nem_deixa_a_excecao_escapar(seed, runtime_log):
     _varrer(3000 + seed, 400, com_falhas=True, com_cancelamento=True)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_varredura_com_combinacoes_retira_so_o_modificador_proposto_e_nao_deixa_nada_para_tras(seed, sem_erro_do_teclado):
+    """A8c: o `combinacao_chegou` sorteado no meio das teclas, dos modificadores sozinhos, dos descartes e do relógio retira a proposta do Ctrl/Alt/AltGr quando a
+    tecla é uma combinação e não toca na porta nos outros casos. A conta de retiradas garante que o sorteio chega ao caso (uma varredura que nunca o encontra não
+    prova nada)."""
+    assert _varrer(4000 + seed, 400, com_falhas=False, com_combinacoes=True) >= 1
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_varredura_com_combinacoes_e_falhas_nao_deixa_nada_para_tras_nem_deixa_a_excecao_escapar(seed, runtime_log):
+    _varrer(5000 + seed, 400, com_falhas=True, com_combinacoes=True)
