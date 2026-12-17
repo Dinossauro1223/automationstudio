@@ -19,12 +19,14 @@ O que a janela de verdade chama, e só isto: do filtro de eventos, `tecla_pressi
 `tique()`; da janela do programa, `aplicativo_resolvido(valor)`; da tabela, `selecao_mudou()`, `perdeu_foco()` e `ganhou_foco()`; de tudo o mais
 que invalide a edição (a janela desativada, o mapa trocado), `descartar()`. E o que ela pergunta: `editando()` (o Esc do aplicativo cede enquanto
 houver edição) e `capturando()` (só a captura distingue o teclado numérico). Com o comando novo (T3b, emenda A8) ela também pergunta `criando_novo()`, pede
-`cancelar_o_novo()` antes de gravar o mapa, guardá-lo no histórico, desfazer/refazer ou trocá-lo, e consulta `reter_combinacao(tecla)` no filtro da tabela.
+`cancelar_o_novo()` antes de gravar o mapa, guardá-lo no histórico, desfazer/refazer ou trocá-lo, e consulta `reter_combinacao(tecla)` no filtro da tabela. E a A8c
+(T4b-8): a cada tecla com Ctrl e/ou Alt que chega à tabela ela conta `combinacao_chegou(tecla)`, antes de perguntar `reter_combinacao`, para a captura de uma tecla
+não ficar com o toque do Ctrl (ou do Alt) que antecedeu a letra como proposta.
 
 As regras sobre quais teclas a ligação consome:
 
-- Ctrl e Alt voltam inteiros para a janela, em qualquer estado, e nem chegam ao controlador (Ctrl+Z desfaz mesmo no meio de uma edição, e isso a
-  descarta: T3-8);
+- Ctrl e Alt voltam inteiros para a janela, em qualquer estado, e nem chegam a `pressionar` do controlador (Ctrl+Z desfaz mesmo no meio de uma edição, e
+  isso a descarta: T3-8). A única coisa que a combinação faz ao controlador é retirar a proposta de um modificador sozinho (`combinacao_chegou`, A8c);
 - navegando, só quatro teclas são dela (Enter, Shift+Enter, F2 e o apóstrofo: `TECLAS_DO_ESTADO`), e só elas consultam a porta. Sem linha
   selecionada seguem o caminho antigo; com duas ou mais, são consumidas com uma dica (T3-4);
 - a REPETIÇÃO do sistema (tecla segurada) nunca chega ao controlador e é consumida SE o aperto que a originou foi consumido; senão segue para o
@@ -189,6 +191,15 @@ class LigacaoDoTeclado:
         else:
             self._seguradas.discard(identidade)
         return consumida
+
+    def combinacao_chegou(self, tecla: Tecla) -> None:
+        """A janela conta que uma tecla com Ctrl e/ou Alt chegou à tabela, retida ou não (A8c, T4b-8): a proposta da captura que era só o modificador que a antecedeu
+        sai (`EdicaoPorTeclado.combinacao_chegou` decide e explica). A janela chama ANTES de perguntar `reter_combinacao`, que continua só respondendo: as duas olham
+        a mesma tecla, e esta é a que mexe. Não devolve nada porque não decide o destino da tecla (`tecla_pressionada` continua deixando Ctrl/Alt para o Qt). Uma tecla
+        sem Ctrl e sem Alt não é combinação: nem chega ao controlador, e a porta não é tocada."""
+        if not (tecla.ctrl or tecla.alt):
+            return
+        self._guardado(lambda: self._entregar(self._controlador.combinacao_chegou(tecla)))
 
     def tecla_solta(self, nome: str) -> bool:
         """Uma tecla foi solta: a seta que estava contando fixa o valor do instante."""

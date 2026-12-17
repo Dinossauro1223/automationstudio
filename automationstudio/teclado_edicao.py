@@ -15,7 +15,8 @@ Os estados:
 
   NAVEGANDO   nada em edição. Só quatro atalhos são do controlador: Enter (edita o conteúdo do comando), `'` (edita a espera antes
               dele), F2 (edita a célula) e Shift+Enter (abre a barra lateral). Tudo mais volta para a janela.
-  TECLA       captura a tecla de um comando de tecla: a primeira tecla vira PROPOSTA (com um bip); a MESMA de novo confirma.
+  TECLA       captura a tecla de um comando de tecla: a primeira tecla vira PROPOSTA (com um bip); a MESMA de novo confirma. Se a proposta é só o Ctrl, o
+              Alt ou o AltGr e uma combinação com Ctrl/Alt chega logo depois (`combinacao_chegou`, A8c), ela é retirada: o modificador era o começo da combinação.
   TEXTO       o texto está num editor da janela: Enter confirma, Esc cancela; o resto é do editor.
   APLICATIVO  o seletor de programa está aberto (é modal): as teclas são dele; a janela avisa o resultado em `conteudo_resolvido`.
   BOTAO       ← → percorrem os botões do mouse que o modelo conhece; Enter confirma.
@@ -52,6 +53,9 @@ TETO = 3600.0               # o maior valor editável: uma hora
 RESOLUCAO = 0.001           # o valor é sempre em milissegundos
 _CASAS = 3                  # RESOLUCAO em casas decimais
 JANELA_ENTER_DUPLO = 0.4    # segundos: dois Enter tão juntos, sem outra tecla no meio, são "Enter, Enter" (D1)
+# (A8c, T4b-8) as propostas da captura que uma combinação com Ctrl e/ou Alt, chegando logo depois, retira: o modificador sozinho era o começo dela. O Shift fica
+# de fora: a letra com Shift não é uma combinação (chega a `pressionar`) e é a própria tecla que se quer propor.
+PROPOSTAS_DE_MODIFICADOR = frozenset({"CTRL", "ALT", "ALTGR"})
 
 _K = math.log(2.0) / DOBRA_A_CADA
 _SEGUNDOS_DO_TETO = SEGUNDOS_LENTOS + DOBRA_A_CADA * math.log2(VELOCIDADE_MAXIMA / VELOCIDADE_INICIAL)  # ≈ 21,46 s
@@ -473,6 +477,21 @@ class EdicaoPorTeclado:
         return self._abrir_conteudo(agora, linha, novo=True)
 
     # ---- captura de tecla ----------------------------------------------------------------------------------------------
+    def combinacao_chegou(self, tecla: Tecla) -> Resposta:
+        """Uma tecla com Ctrl e/ou Alt chegou à tabela (A8c, T4b-8). Ela NUNCA é entregue a `pressionar`: a janela a deixa para o Qt (Ctrl+C copia, Ctrl+Z desfaz...) ou a
+        retém, com um comando novo no ar. Mas ela diz que o toque de modificador que a antecedeu era o COMEÇO da combinação: o teclado manda o Ctrl sozinho antes da letra
+        e a captura de uma tecla o propõe como a tecla do comando (Ctrl, Alt e AltGr são teclas válidas). Sem esta retirada o toque do Ctrl da combinação SEGUINTE seria "a
+        mesma tecla de novo" e confirmaria um comando CTRL que ninguém pediu. Então a proposta que é só um modificador sai: o valor some, a dica volta a pedir a tecla e a
+        captura segue. O bip do toque do modificador já tocou; só a proposta sai.
+
+        Só `PROPOSTAS_DE_MODIFICADOR` saem: as outras propostas foram escolhidas de propósito. Uma tecla sem Ctrl e sem Alt não é combinação. A resposta nunca consome a
+        tecla: quem decide se a janela a retém é a ligação (`reter_combinacao`). Sem proposta de modificador não há o que retirar (e a proposta só existe na captura de
+        uma tecla: `_limpar` e `_entrar_ajuste` a esvaziam). A dica da retirada não oferece o Enter duplo: o toque do modificador já foi "outra tecla" e o duplo não vale mais."""
+        if not (tecla.ctrl or tecla.alt) or self._proposta not in PROPOSTAS_DE_MODIFICADOR:
+            return _NADA
+        self._proposta = ""
+        return Resposta(False, (MostrarValor(""), Dica(dica_do_estado(Estado.TECLA, None, novo=self._novo))))
+
     def _captura(self, tecla: Tecla, nome: str, simples: bool, agora: float) -> Resposta:
         linha = self._linha
         if nome == "ESC" and simples:

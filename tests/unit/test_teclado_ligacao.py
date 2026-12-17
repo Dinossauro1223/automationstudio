@@ -2905,6 +2905,17 @@ def _varrer(seed: int, passos: int, com_falhas: bool, com_cancelamento: bool = F
     ligacao, porta, relogio = _nova(selecionadas=(0,))
     originais = _ids(porta)
     retiradas = 0
+
+    def combinacao(tecla) -> int:
+        """Conta à ligação que `tecla` chegou e confere o que a A8c promete; devolve 1 se havia uma proposta de modificador para retirar."""
+        tinha, chamadas = ligacao._controlador.proposta, len(porta.chamadas)
+        ligacao.combinacao_chegou(tecla)
+        if tinha in ("CTRL", "ALT", "ALTGR") and (tecla.ctrl or tecla.alt):
+            assert ligacao._controlador.proposta == "", f"a combinação {te.chave_da_tecla(tecla)} não retirou a proposta {tinha}"
+            return 1
+        assert len(porta.chamadas) == chamadas, "sem modificador proposto (ou sem combinação) a tecla não toca na porta"
+        return 0
+
     for _ in range(passos):
         antes_das_chamadas = len(porta.chamadas)
         era_novo = ligacao._novo or ligacao._controlador.novo or ligacao._seletor.aberto
@@ -2915,7 +2926,15 @@ def _varrer(seed: int, passos: int, com_falhas: bool, com_cancelamento: bool = F
             else:
                 porta.falhar_em[azar.choice(METODOS_QUE_FALHAM)] = RuntimeError("antes")
         if sorte < 0.55:
-            ligacao.tecla_pressionada(azar.choice(TECLAS_DA_VARREDURA + (MODIFICADORES_DA_VARREDURA if com_combinacoes else [])), repeticao=azar.random() < 0.1)
+            if com_combinacoes and azar.random() < 0.2:   # o par do teclado de verdade: o modificador sozinho e, logo depois, a tecla que o usa
+                if ligacao._controlador.estado != Estado.TECLA and azar.random() < 0.7:   # a retirada só acontece na captura de uma tecla, e o sorteio quase nunca
+                    porta.selecionadas, porta.ancora, porta.atual = [0], None, -1         # está nela (medido: 1 par em 10): abre a captura da tecla da linha 0
+                    ligacao.selecao_mudou()
+                    ligacao.tecla_pressionada(ENTER)
+                ligacao.tecla_pressionada(azar.choice(MODIFICADORES_DA_VARREDURA))
+                retiradas += combinacao(azar.choice(COMBINACOES_DA_VARREDURA))
+            else:
+                ligacao.tecla_pressionada(azar.choice(TECLAS_DA_VARREDURA + (MODIFICADORES_DA_VARREDURA if com_combinacoes else [])), repeticao=azar.random() < 0.1)
         elif sorte < 0.60:
             ligacao.tecla_solta(azar.choice(["LEFT", "RIGHT", "INSERT", "T", "ENTER"]))
         elif sorte < 0.65:
@@ -2926,14 +2945,7 @@ def _varrer(seed: int, passos: int, com_falhas: bool, com_cancelamento: bool = F
             metodo = azar.choice(["selecao_mudou", "perdeu_foco", "descartar", "ganhou_foco"] + (["cancelar_o_novo"] if com_cancelamento else [])
                                  + (["combinacao_chegou"] * 3 if com_combinacoes else []))
             if metodo == "combinacao_chegou":
-                tecla = azar.choice(COMBINACOES_DA_VARREDURA)
-                tinha, chamadas = ligacao._controlador.proposta, len(porta.chamadas)
-                ligacao.combinacao_chegou(tecla)
-                if tinha in ("CTRL", "ALT", "ALTGR") and (tecla.ctrl or tecla.alt):
-                    assert ligacao._controlador.proposta == "", f"a combinação {te.chave_da_tecla(tecla)} não retirou a proposta {tinha}"
-                    retiradas += 1
-                else:
-                    assert len(porta.chamadas) == chamadas, "sem modificador proposto (ou sem combinação) a tecla não toca na porta"
+                retiradas += combinacao(azar.choice(COMBINACOES_DA_VARREDURA))
             elif metodo == "cancelar_o_novo":
                 no_ar = ligacao.criando_novo()
                 chamadas = len(porta.chamadas)
@@ -3010,4 +3022,4 @@ def test_varredura_com_combinacoes_retira_so_o_modificador_proposto_e_nao_deixa_
 
 @pytest.mark.parametrize("seed", range(6))
 def test_varredura_com_combinacoes_e_falhas_nao_deixa_nada_para_tras_nem_deixa_a_excecao_escapar(seed, runtime_log):
-    _varrer(5000 + seed, 400, com_falhas=True, com_combinacoes=True)
+    assert _varrer(5000 + seed, 400, com_falhas=True, com_combinacoes=True) >= 1, "a varredura com falhas também precisa chegar à retirada"
