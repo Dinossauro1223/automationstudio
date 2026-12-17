@@ -56,6 +56,9 @@ class _Ligacao:
             self._ao_cancelar()
         return self._cancela
 
+    def combinacao_chegou(self, tecla):
+        self.chamadas.append(("combinacao_chegou", tecla.nome))
+
     def reter_combinacao(self, tecla):
         self.chamadas.append(("reter_combinacao", tecla.nome))
         return self._reter
@@ -248,7 +251,7 @@ def test_o_filtro_retem_a_combinacao_na_tabela_com_a_criacao_no_ar_sem_consultar
     ligacao = _Ligacao(reter=True, consome=False)
     _janela_, retida = _com_tecla(ligacao, Tecla(nome="V", ctrl=True))
     assert retida is True
-    assert ligacao.chamadas == [("reter_combinacao", "V")], "a combinação retida não pode passar pelo `tecla_pressionada`"
+    assert ligacao.chamadas == [("combinacao_chegou", "V"), ("reter_combinacao", "V")], "a combinação retida não pode passar pelo `tecla_pressionada`, mas é contada (A8c)"
 
 
 def test_o_filtro_deixa_seguir_a_combinacao_que_a_ligacao_nao_retem(monkeypatch):
@@ -256,7 +259,7 @@ def test_o_filtro_deixa_seguir_a_combinacao_que_a_ligacao_nao_retem(monkeypatch)
     ligacao = _Ligacao(reter=False, consome=False)
     _janela_, retida = _com_tecla(ligacao, Tecla(nome="Z", ctrl=True))
     assert retida is False
-    assert ligacao.chamadas == [("reter_combinacao", "Z"), ("tecla_pressionada", "Z", False)]
+    assert ligacao.chamadas == [("combinacao_chegou", "Z"), ("reter_combinacao", "Z"), ("tecla_pressionada", "Z", False)]
 
 
 def test_o_filtro_entrega_a_tecla_comum_a_ligacao_depois_de_perguntar_se_retem(monkeypatch):
@@ -264,7 +267,54 @@ def test_o_filtro_entrega_a_tecla_comum_a_ligacao_depois_de_perguntar_se_retem(m
     ligacao = _Ligacao(reter=False, consome=True)
     _janela_, retida = _com_tecla(ligacao, Tecla(nome="ENTER"))
     assert retida is True
-    assert ligacao.chamadas == [("reter_combinacao", "ENTER"), ("tecla_pressionada", "ENTER", False)]
+    assert ligacao.chamadas == [("combinacao_chegou", "ENTER"), ("reter_combinacao", "ENTER"), ("tecla_pressionada", "ENTER", False)]
+
+
+# ---- (A8c) o filtro conta a tecla da tabela à ligação, antes de qualquer outra pergunta
+TECLAS_DA_TABELA = [Tecla(nome="V", ctrl=True), Tecla(nome="C", ctrl=True), Tecla(nome="Z", alt=True), Tecla(nome="Q", ctrl=True, alt=True), Tecla(nome="V"),
+                    Tecla(nome="V", shift=True), Tecla(nome="ENTER"), Tecla(nome="CTRL"), Tecla(nome="ALT"), Tecla(nome="SHIFT"), Tecla(nome="F", ctrl=True, shift=True)]
+IDS_DA_TABELA = ["ctrl+v", "ctrl+c", "alt+z", "ctrl+alt+q", "v", "shift+v", "enter", "ctrl", "alt", "shift", "ctrl+shift+f"]
+
+
+@pytest.mark.parametrize("consome", [False, True])
+@pytest.mark.parametrize("reter", [False, True])
+@pytest.mark.parametrize("tecla", TECLAS_DA_TABELA, ids=IDS_DA_TABELA)
+def test_o_filtro_conta_toda_tecla_da_tabela_a_ligacao_antes_de_perguntar_se_a_retem_e_a_resposta_segue_sendo_dela(tecla, reter, consome, monkeypatch):
+    """A janela não decide o que é combinação (quem decide é a ligação): conta TODA tecla da tabela, e a conta é a primeira chamada, antes da pergunta da retenção
+    (a combinação retida nunca chegaria a `tecla_pressionada`). Contar não muda o destino da tecla: continua sendo o da retenção e, depois, o da ligação."""
+    _sem_foco(monkeypatch)
+    ligacao = _Ligacao(reter=reter, consome=consome)
+    _janela_, retida = _com_tecla(ligacao, tecla)
+    esperado = [("combinacao_chegou", tecla.nome), ("reter_combinacao", tecla.nome)] + ([] if reter else [("tecla_pressionada", tecla.nome, False)])
+    assert ligacao.chamadas == esperado
+    assert retida is (True if reter else consome)
+
+
+def test_o_filtro_conta_a_tecla_depois_de_traduzi_la_com_a_mesma_tecla_que_pergunta_e_entrega(monkeypatch):
+    """Uma só tradução por aperto: a ligação conta, pergunta e recebe a MESMA tecla (o Qt não a traduz de novo a cada pergunta)."""
+    _sem_foco(monkeypatch)
+    traducoes, vistas = [], []
+
+    def traduzir(_evento, captura):
+        traducoes.append(captura)
+        return Tecla(nome="C", ctrl=True)
+
+    class _Espia(_Ligacao):
+        def combinacao_chegou(self, tecla):
+            vistas.append(tecla)
+
+        def reter_combinacao(self, tecla):
+            vistas.append(tecla)
+            return False
+
+        def tecla_pressionada(self, tecla, repeticao):
+            vistas.append(tecla)
+            return False
+
+    janela = _janela(ligacao=_Espia(), tabela=TABELA, editor=EDITOR, traduzir=traduzir)
+    assert janela._tecla_apertada(TABELA, _Evento()) is False
+    assert traducoes == [False], "traduziu uma vez só (a ligação de mentira não está capturando)"
+    assert len(vistas) == 3 and vistas[0] is vistas[1] is vistas[2]
 
 
 def test_o_filtro_nao_retem_nada_no_editor_de_texto_em_linha(monkeypatch):

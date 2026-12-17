@@ -770,6 +770,18 @@ def _retem_combinacoes_da_tabela(metodo) -> bool:
     return bool(linhas) and bool(ligacao) and min(linhas) < min(ligacao)
 
 
+def _conta_a_combinacao_da_tabela(metodo) -> bool:
+    """(A8c) `_tecla_apertada` conta a tecla à ligação com `if na_tabela: self._ligacao.combinacao_chegou(tecla)` (um `if` só desse comando, sem `else`), DEPOIS de a
+    tecla ser traduzida e ANTES de perguntar `reter_combinacao`: a combinação retida volta à janela sem passar por `tecla_pressionada`, e é ela que a captura de uma
+    tecla precisa contar. Só da TABELA: quem captura uma tecla é a tabela (o editor de texto em linha tem o próprio texto)."""
+    contas = [no.lineno for no in ast.walk(metodo)
+              if isinstance(no, ast.If) and ast.unparse(no.test) == "na_tabela" and not no.orelse
+              and [ast.unparse(item) for item in no.body] == ["self._ligacao.combinacao_chegou(tecla)"]]
+    traducoes = [no.lineno for no in ast.walk(metodo) if isinstance(no, ast.Assign) and any(_nome_pontuado(alvo) == "tecla" for alvo in no.targets)]
+    retencoes = [no.lineno for no in ast.walk(metodo) if _nome_da_chamada(no) == "self._ligacao.reter_combinacao"]
+    return bool(contas) and bool(traducoes) and bool(retencoes) and min(traducoes) < min(contas) < min(retencoes)
+
+
 def _decoradores(metodo) -> list[str]:
     return [ast.unparse(item) for item in metodo.decorator_list]
 
@@ -942,6 +954,107 @@ def test_o_verificador_do_filtro_ve_a_retencao_so_da_tabela_e_antes_da_ligacao()
         assert not _retem_combinacoes_da_tabela(metodo(nome)), nome
 
 
+_CONTA_SINTETICA = '''
+class Janela:
+    def certo(self, objeto, evento):
+        na_tabela = objeto is self._tabela.table
+        tecla = self._tradutor.traduzir(evento)
+        if na_tabela:
+            self._ligacao.combinacao_chegou(tecla)
+        if na_tabela and self._ligacao.reter_combinacao(tecla):
+            return True
+        return bool(self._ligacao.tecla_pressionada(tecla, False))
+
+    def depois_da_retencao(self, objeto, evento):
+        na_tabela = objeto is self._tabela.table
+        tecla = self._tradutor.traduzir(evento)
+        if na_tabela and self._ligacao.reter_combinacao(tecla):
+            return True
+        if na_tabela:
+            self._ligacao.combinacao_chegou(tecla)
+        return bool(self._ligacao.tecla_pressionada(tecla, False))
+
+    def sem_a_tabela(self, objeto, evento):
+        na_tabela = objeto is self._tabela.table
+        tecla = self._tradutor.traduzir(evento)
+        self._ligacao.combinacao_chegou(tecla)
+        if na_tabela and self._ligacao.reter_combinacao(tecla):
+            return True
+        return bool(self._ligacao.tecla_pressionada(tecla, False))
+
+    def fora_da_tabela(self, objeto, evento):
+        na_tabela = objeto is self._tabela.table
+        tecla = self._tradutor.traduzir(evento)
+        if not na_tabela:
+            self._ligacao.combinacao_chegou(tecla)
+        if na_tabela and self._ligacao.reter_combinacao(tecla):
+            return True
+        return bool(self._ligacao.tecla_pressionada(tecla, False))
+
+    def so_na_retencao(self, objeto, evento):
+        na_tabela = objeto is self._tabela.table
+        tecla = self._tradutor.traduzir(evento)
+        if na_tabela and self._ligacao.reter_combinacao(tecla):
+            self._ligacao.combinacao_chegou(tecla)
+            return True
+        return bool(self._ligacao.tecla_pressionada(tecla, False))
+
+    def com_else(self, objeto, evento):
+        na_tabela = objeto is self._tabela.table
+        tecla = self._tradutor.traduzir(evento)
+        if na_tabela:
+            self._ligacao.combinacao_chegou(tecla)
+        else:
+            pass
+        if na_tabela and self._ligacao.reter_combinacao(tecla):
+            return True
+        return bool(self._ligacao.tecla_pressionada(tecla, False))
+
+    def com_outra_tecla(self, objeto, evento):
+        na_tabela = objeto is self._tabela.table
+        tecla = self._tradutor.traduzir(evento)
+        if na_tabela:
+            self._ligacao.combinacao_chegou(evento)
+        if na_tabela and self._ligacao.reter_combinacao(tecla):
+            return True
+        return bool(self._ligacao.tecla_pressionada(tecla, False))
+
+    def antes_da_traducao(self, objeto, evento):
+        na_tabela = objeto is self._tabela.table
+        if na_tabela:
+            self._ligacao.combinacao_chegou(tecla)
+        tecla = self._tradutor.traduzir(evento)
+        if na_tabela and self._ligacao.reter_combinacao(tecla):
+            return True
+        return bool(self._ligacao.tecla_pressionada(tecla, False))
+
+    def com_outro_comando_junto(self, objeto, evento):
+        na_tabela = objeto is self._tabela.table
+        tecla = self._tradutor.traduzir(evento)
+        if na_tabela:
+            self._ligacao.combinacao_chegou(tecla)
+            self._ligacao.ganhou_foco()
+        if na_tabela and self._ligacao.reter_combinacao(tecla):
+            return True
+        return bool(self._ligacao.tecla_pressionada(tecla, False))
+
+    def sem_a_retencao(self, objeto, evento):
+        na_tabela = objeto is self._tabela.table
+        tecla = self._tradutor.traduzir(evento)
+        if na_tabela:
+            self._ligacao.combinacao_chegou(tecla)
+        return bool(self._ligacao.tecla_pressionada(tecla, False))
+'''
+
+
+def test_o_verificador_da_conta_da_combinacao_ve_o_if_da_tabela_depois_da_traducao_e_antes_da_retencao():     # A8c
+    metodo = lambda nome: _metodo(_CONTA_SINTETICA, "Janela", nome)  # noqa: E731
+    assert _conta_a_combinacao_da_tabela(metodo("certo"))
+    for nome in ("depois_da_retencao", "sem_a_tabela", "fora_da_tabela", "so_na_retencao", "com_else", "com_outra_tecla", "antes_da_traducao",
+                 "com_outro_comando_junto", "sem_a_retencao"):
+        assert not _conta_a_combinacao_da_tabela(metodo(nome)), nome
+
+
 # ---- o código real
 _ISENTAS_DO_A8 = {
     "_ensure_demo_automation_for_tutorial": "só roda sem nenhuma automação (`if self.project_manager.maps: return`): não há mapa em que criar comandos; grava a "
@@ -1032,6 +1145,28 @@ def test_o_filtro_da_tabela_retem_as_combinacoes_com_a_criacao_no_ar():         
     metodo = _metodo(TECLADO_UI.read_text(encoding="utf-8"), "TecladoDaJanela", "_tecla_apertada")
     assert metodo is not None
     assert _retem_combinacoes_da_tabela(metodo), "`_tecla_apertada` não tem `if na_tabela and self._ligacao.reter_combinacao(tecla): return True` antes de `tecla_pressionada`"
+
+
+def test_o_filtro_da_tabela_conta_a_combinacao_a_ligacao_antes_de_perguntar_se_a_retem():                                   # A8c
+    """O Ctrl+C no meio da captura de uma tecla (a tabela o copia) e o Ctrl+V com um comando novo no ar (a janela o retém) são teclas da TABELA com Ctrl: a ligação
+    precisa saber de cada uma para retirar a proposta do modificador que a antecedeu. A retenção do A8 devolve a tecla antes de ela chegar a `tecla_pressionada`, então
+    a conta vem ANTES da pergunta da retenção; e só da tabela."""
+    metodo = _metodo(TECLADO_UI.read_text(encoding="utf-8"), "TecladoDaJanela", "_tecla_apertada")
+    assert metodo is not None
+    assert _conta_a_combinacao_da_tabela(metodo), ("`_tecla_apertada` não tem `if na_tabela: self._ligacao.combinacao_chegou(tecla)` depois de traduzir a tecla e antes de "
+                                                   "perguntar `reter_combinacao`")
+
+
+def test_a_ligacao_oferece_a_combinacao_chegou_pelo_guardado_e_a_retencao_continua_so_respondendo():                       # A8c
+    fonte = LIGACAO.read_text(encoding="utf-8")
+    assert "combinacao_chegou" in _metodos(fonte, "LigacaoDoTeclado"), "a ligação não tem `combinacao_chegou`"
+    assert "combinacao_chegou" not in _metodos(fonte, "Porta"), "é da LIGAÇÃO (o que a janela chama), não da Porta (o que a ligação chama)"
+    conta = _metodo(fonte, "LigacaoDoTeclado", "combinacao_chegou")
+    assert {"self._guardado", "self._entregar", "self._controlador.combinacao_chegou"} <= _chamadas(conta), (
+        "`combinacao_chegou` tem de passar por `_guardado` (T3-13: nenhuma exceção escapa para a janela) e entregar a resposta do controlador à porta")
+    reter = _metodo(fonte, "LigacaoDoTeclado", "reter_combinacao")
+    assert not {"self.combinacao_chegou", "self._entregar", "self._guardado", "self._controlador.combinacao_chegou"} & _chamadas(reter), (
+        "`reter_combinacao` só responde (não toca na porta): quem retira a proposta é `combinacao_chegou`")
 
 
 def test_a_ligacao_oferece_as_perguntas_do_a8_e_cancelar_passa_pelo_guardado():                                             # A8

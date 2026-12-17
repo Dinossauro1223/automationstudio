@@ -614,7 +614,8 @@ class TecladoDaJanela(QObject):
         return False
 
     def _tecla_apertada(self, objeto, evento) -> bool:
-        """As teclas da tabela (só com ela em foco: sem editor de célula aberto) e as do editor de texto em linha. Devolve se a tecla é retida."""
+        """As teclas da tabela (só com ela em foco: sem editor de célula aberto) e as do editor de texto em linha. Devolve se a tecla é retida. Da tabela, toda tecla com
+        Ctrl e/ou Alt é contada à ligação (`combinacao_chegou`, A8c) antes de qualquer outra pergunta, retida ou não."""
         na_tabela = objeto is self._tabela.table
         if not na_tabela and (self._editor is None or objeto is not self._editor):
             return False
@@ -623,6 +624,8 @@ class TecladoDaJanela(QObject):
             if foco is not None and foco is not objeto:
                 return False   # uma tecla que o editor de célula não quis e subiu até a tabela não é desta edição (sem foco algum, como num teste sem janela ativa, vale)
         tecla = self._tradutor.traduzir(evento, captura=self._ligacao.capturando())
+        if na_tabela:
+            self._ligacao.combinacao_chegou(tecla)   # (A8c) uma tecla com Ctrl/Alt retira a proposta do Ctrl/Alt sozinho que a antecedeu na captura; vem ANTES da retenção, que devolve a tecla sem passar por `tecla_pressionada`
         if na_tabela and self._ligacao.reter_combinacao(tecla):
             return True   # (A8) com um comando novo no ar, Ctrl+V/Ctrl+X... não mexem na lista com o provisório nela; Ctrl+Z e Ctrl+Y seguem para cancelar a criação
         return bool(self._ligacao.tecla_pressionada(tecla, evento.isAutoRepeat()))
