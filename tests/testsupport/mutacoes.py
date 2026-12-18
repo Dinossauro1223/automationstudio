@@ -497,6 +497,20 @@ def _guias_antes_do_rodape(texto: str) -> str:
     return texto.replace(chamada, "", 1).replace(rodape, chamada + rodape, 1)
 
 
+def _conta_da_combinacao_depois_da_retencao(texto: str) -> str:
+    """A janela conta a combinação à ligação DEPOIS de perguntar se a retém: a combinação retida (o Ctrl+V com um comando novo no ar) nunca é contada."""
+    conta = "        if na_tabela:\n            self._ligacao.combinacao_chegou(tecla)"
+    retencao = "        if na_tabela and self._ligacao.reter_combinacao(tecla):\n"
+    assert texto.count(conta) == 1 and texto.count(retencao) == 1, "o `_tecla_apertada` mudou: atualize o defeito TAC32"
+    inicio = texto.index(conta)
+    fim = texto.index("\n", texto.index("\n", inicio) + 1) + 1          # as duas linhas do `if`, com o comentário da segunda
+    bloco = texto[inicio:fim]
+    sem = texto[:inicio] + texto[fim:]
+    i = sem.index(retencao)
+    j = sem.index("\n", sem.index("\n", i) + 1) + 1                      # o `return True` da retenção
+    return sem[:j] + bloco + sem[j:]
+
+
 def catalogo() -> list[Mutante]:
     c: list[Mutante] = []
     add = c.append
@@ -2524,6 +2538,59 @@ def catalogo() -> list[Mutante]:
            "    def paginas(self):", "    def _paginas(self):"))
     add(_m("TFJ24", "teclado", "a faixa de guias deixa de oferecer a leitura pública dos botões", "T4a-9: as leituras públicas `botoes()` e `paginas()`", EDI,
            "    def botoes(self):", "    def _botoes(self):"))
+
+    # ---- (T4b, A8c) o Ctrl, o Alt ou o AltGr sozinho que antecede uma combinação deixa de ser a tecla proposta: o controlador (TKE), a ligação (TKL) e a janela (TKU).
+    # Não há defeito para a saída antecipada de `combinacao_chegou` na ligação (`if not (tecla.ctrl or tecla.alt): return`): sem ela o controlador devolve `_NADA` e a
+    # ligação entrega uma resposta sem efeitos, que não toca a porta. Seria um defeito equivalente, que nenhum teste pode (nem deve) pegar.
+    _COND = "        if not (tecla.ctrl or tecla.alt) or self._proposta not in PROPOSTAS_DE_MODIFICADOR:"
+    _SAIDA = '        return Resposta(False, (MostrarValor(""), Dica(dica_do_estado(Estado.TECLA, None, novo=self._novo))))'
+    add(_m("TAC01", "teclado", "a proposta do modificador só sai com Ctrl E Alt juntos (o Ctrl+C não a retira)", "A8c: Ctrl + tecla retira a proposta do modificador", TKE,
+           _COND, "        if not (tecla.ctrl and tecla.alt) or self._proposta not in PROPOSTAS_DE_MODIFICADOR:"))
+    add(_m("TAC02", "teclado", "a combinação com Alt não retira a proposta do modificador", "A8c: Alt + tecla retira a proposta do modificador", TKE,
+           _COND, "        if not tecla.ctrl or self._proposta not in PROPOSTAS_DE_MODIFICADOR:"))
+    add(_m("TAC03", "teclado", "a combinação com Ctrl não retira a proposta do modificador", "A8c: Ctrl + tecla retira a proposta do modificador", TKE,
+           _COND, "        if not tecla.alt or self._proposta not in PROPOSTAS_DE_MODIFICADOR:"))
+    add(_m("TAC04", "teclado", "qualquer tecla, mesmo sem Ctrl nem Alt, retira a proposta do modificador", "A8c: só uma tecla com Ctrl e/ou Alt é combinação", TKE,
+           _COND, "        if self._proposta not in PROPOSTAS_DE_MODIFICADOR:"))
+    add(_m("TAC05", "teclado", "a combinação retira qualquer proposta (F, 1, Espaço, seta...), e não só a de modificador", "A8c: as outras propostas ficam", TKE,
+           _COND, "        if not (tecla.ctrl or tecla.alt):"))
+    add(_m("TAC06", "teclado", "a retirada vale ao contrário: só sai a proposta que NÃO é de modificador", "A8c: só a proposta de modificador sai", TKE,
+           _COND, "        if not (tecla.ctrl or tecla.alt) or self._proposta in PROPOSTAS_DE_MODIFICADOR:"))
+    add(_m("TAC07", "teclado", "a proposta do modificador continua guardada (só a tela muda): o próximo Ctrl a confirma", "A8c: o Ctrl da combinação seguinte não confirma um CTRL que ninguém pediu", TKE,
+           L('        self._proposta = ""', _SAIDA), _SAIDA))
+    add(_m("TAC08", "teclado", "a retirada deixa o valor da proposta na tela", "A8c: o valor some", TKE,
+           _SAIDA, '        return Resposta(False, (Dica(dica_do_estado(Estado.TECLA, None, novo=self._novo)),))'))
+    add(_m("TAC09", "teclado", "a retirada deixa a dica da proposta na tela", "A8c: a dica volta a pedir a tecla", TKE,
+           _SAIDA, '        return Resposta(False, (MostrarValor(""),))'))
+    add(_m("TAC10", "teclado", "a dica da retirada esquece que o comando é NOVO (volta a frase de editar)", "A8c: a dica da retirada segue o estado (novo ou existente)", TKE,
+           _SAIDA, '        return Resposta(False, (MostrarValor(""), Dica(dica_do_estado(Estado.TECLA, None, novo=False))))'))
+    add(_m("TAC11", "teclado", "a dica da retirada continua dizendo que CTRL é a proposta", "A8c: a dica da retirada não oferece o Enter duplo nem a tecla retirada", TKE,
+           _SAIDA, '        return Resposta(False, (MostrarValor(""), Dica(dica_do_estado(Estado.TECLA, None, proposta="CTRL", novo=self._novo))))'))
+    add(_m("TAC12", "teclado", "a retirada consome a tecla (a combinação nunca chega ao Qt)", "A8c: a resposta nunca consome a tecla", TKE,
+           _SAIDA, '        return Resposta(True, (MostrarValor(""), Dica(dica_do_estado(Estado.TECLA, None, novo=self._novo))))'))
+    add(_m("TAC13", "teclado", "o AltGr deixa de ser proposta de modificador (a combinação não o retira)", "A8c: Ctrl, Alt e AltGr sozinhos saem", TKE,
+           'PROPOSTAS_DE_MODIFICADOR = frozenset({"CTRL", "ALT", "ALTGR"})', 'PROPOSTAS_DE_MODIFICADOR = frozenset({"CTRL", "ALT"})'))
+    add(_m("TAC14", "teclado", "o Alt deixa de ser proposta de modificador", "A8c: Ctrl, Alt e AltGr sozinhos saem", TKE,
+           'PROPOSTAS_DE_MODIFICADOR = frozenset({"CTRL", "ALT", "ALTGR"})', 'PROPOSTAS_DE_MODIFICADOR = frozenset({"CTRL", "ALTGR"})'))
+    add(_m("TAC15", "teclado", "o Ctrl deixa de ser proposta de modificador", "A8c: Ctrl, Alt e AltGr sozinhos saem", TKE,
+           'PROPOSTAS_DE_MODIFICADOR = frozenset({"CTRL", "ALT", "ALTGR"})', 'PROPOSTAS_DE_MODIFICADOR = frozenset({"ALT", "ALTGR"})'))
+    add(_m("TAC16", "teclado", "o Shift também é retirado como proposta de modificador", "A8c: o Shift sozinho continua sendo uma tecla proposta", TKE,
+           'PROPOSTAS_DE_MODIFICADOR = frozenset({"CTRL", "ALT", "ALTGR"})', 'PROPOSTAS_DE_MODIFICADOR = frozenset({"CTRL", "ALT", "ALTGR", "SHIFT"})'))
+    _ENTREGA = "        self._guardado(lambda: self._entregar(self._controlador.combinacao_chegou(tecla)))"
+    add(_m("TAC20", "teclado", "a ligação só olha as teclas SEM Ctrl nem Alt (a combinação não chega ao controlador)", "A8c: a ligação leva a combinação ao controlador", TKL,
+           L("        if not (tecla.ctrl or tecla.alt):", "            return", _ENTREGA), L("        if tecla.ctrl or tecla.alt:", "            return", _ENTREGA)))
+    add(_m("TAC21", "teclado", "a retirada não passa pelo `_guardado` (um erro da porta escapa para a janela)", "A8c/T3-13: nenhuma exceção da porta escapa", TKL,
+           _ENTREGA, "        self._entregar(self._controlador.combinacao_chegou(tecla))"))
+    add(_m("TAC22", "teclado", "a ligação pergunta ao controlador e não entrega os efeitos à porta", "A8c: a ligação entrega à porta o que o controlador mandou", TKL,
+           _ENTREGA, "        self._guardado(lambda: self._controlador.combinacao_chegou(tecla))"))
+    add(_m("TAC30", "teclado", "a janela deixa de contar a tecla da tabela à ligação", "A8c: toda tecla da tabela é contada à ligação", TKU,
+           "            self._ligacao.combinacao_chegou(tecla)", "            pass"))
+    add(_m("TAC31", "teclado", "a janela conta também as teclas do editor de texto em linha", "A8c: só a tabela captura a tecla de um comando", TKU,
+           L("        if na_tabela:", "            self._ligacao.combinacao_chegou(tecla)"), L("        if True:", "            self._ligacao.combinacao_chegou(tecla)")))
+    add(_m("TAC32", "teclado", "a janela conta a combinação DEPOIS de perguntar se a retém (a retida nunca é contada)", "A8c: a conta vem antes da pergunta da retenção", TKU,
+           funcao=_conta_da_combinacao_depois_da_retencao))
+    add(_m("TAC33", "teclado", "a janela conta à ligação o evento do Qt, e não a tecla traduzida", "A8c: a ligação recebe a mesma tecla que a retenção e o resto", TKU,
+           "            self._ligacao.combinacao_chegou(tecla)", "            self._ligacao.combinacao_chegou(evento)"))
 
     # ---- as regras ligadas à ativação (ativacao.py, ativacao_ui.py) e à janela (main_window.py, protegida pelo teste estático)
     add(_m("ATV63", "ativacao", "a tecla que o mapa JÁ TEM passa a ser recusada se for reservada (mapas antigos deixariam de salvar)",
