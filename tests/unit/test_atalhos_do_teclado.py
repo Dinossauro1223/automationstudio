@@ -20,6 +20,7 @@ import ast
 import dataclasses
 import itertools
 import pathlib
+import types
 from html.parser import HTMLParser
 
 import pytest
@@ -417,12 +418,17 @@ def _ler(html: str) -> _Leitor:
 
 def test_o_html_traz_cada_secao_com_titulo_nota_e_linhas_na_ordem():
     secoes = ad.secoes(PADRAO)
-    assert _ler(ad.html_da_lista(secoes)).secoes == [(s.titulo, s.nota, [(l.teclas, l.faz) for l in s.linhas]) for s in secoes]
+    html = ad.html_da_lista(secoes)
+    assert _ler(html).secoes == [(s.titulo, s.nota, [(l.teclas, l.faz) for l in s.linhas]) for s in secoes]
+    # a nota e a tabela só existem onde há o que mostrar (o leitor acima não distingue uma nota vazia nem uma tabela sem linhas)
+    assert html.count("<p>") == sum(1 for s in secoes if s.nota) and html.count("<table") == sum(1 for s in secoes if s.linhas)
 
 
 def test_o_html_da_secao_sem_linhas_so_tem_titulo_e_nota():
     secoes = ad.secoes(None)
-    assert _ler(ad.html_da_lista(secoes)).secoes[-1] == ("Teclas globais", NOTA_SEM_GLOBAIS, [])
+    html = ad.html_da_lista(secoes)
+    assert _ler(html).secoes[-1] == ("Teclas globais", NOTA_SEM_GLOBAIS, [])
+    assert html.count("<table") == 4 and html.rstrip().endswith(f"<p>{NOTA_SEM_GLOBAIS}</p>")  # a seção sem linhas fica sem tabela
 
 
 def test_o_html_sem_secoes_e_vazio_e_nao_quebra():
@@ -437,6 +443,20 @@ def test_o_html_escapa_o_que_o_usuario_digitou_na_tecla_de_controle(perigosa):
     assert (perigosa, "pausar automação") in lido.secoes[-1][2]  # o que o usuário digitou volta idêntico: nada virou marca
     assert lido.tags <= {"h3", "p", "table", "tr", "td", "b"}, lido.tags
     assert perigosa not in html  # e no HTML ele está escrito com as entidades (todo exemplo aqui tem um "<" ou um "&")
+
+
+def test_o_html_escapa_titulo_nota_teclas_e_o_que_ela_faz():
+    hostil = ad.Secao("x", "<b>título</b> & Cia", (ad.Linha("x.a", "<i>tecla</i> &", "faz <u>isto</u> & aquilo"),), "nota <s>riscada</s> &amp; mais")
+    lido = _ler(ad.html_da_lista([hostil]))
+    assert lido.secoes == [("<b>título</b> & Cia", "nota <s>riscada</s> &amp; mais", [("<i>tecla</i> &", "faz <u>isto</u> & aquilo")])]
+    assert lido.tags <= {"h3", "p", "table", "tr", "td", "b"}, lido.tags
+
+
+def test_o_html_escapa_tambem_o_que_vem_da_frase_do_controlador(monkeypatch):
+    monkeypatch.setattr(teclado_edicao, "dica_do_estado", lambda estado, *a, **k: "Veja <i>isto</i> & aquilo")
+    lido = _ler(ad.html_da_lista(ad.secoes(PADRAO)))
+    fazeres = [faz for _titulo, _nota, linhas in lido.secoes for _teclas, faz in linhas if faz.startswith("ao editar o texto")]
+    assert fazeres == ["ao editar o texto: veja <i>isto</i> & aquilo"] and "i" not in lido.tags
 
 
 def test_o_html_so_usa_marcas_que_o_qt_entende_e_nenhuma_cor_fixa():
@@ -489,6 +509,12 @@ def test_o_f1_so_abre_a_lista_sem_repeticao_num_widget_da_janela_e_fora_de_uma_e
     assert ad.f1_abre_a_lista(F1, repeticao, da_janela, editando) is ((not repeticao) and da_janela and (not editando))
 
 
+@pytest.mark.parametrize("da_janela, abre", [(object(), True), ("janela", True), (1, True), (None, False), (0, False), ("", False)],
+                         ids=["objeto", "texto", "um", "none", "zero", "vazio"])
+def test_a_regra_do_f1_sempre_devolve_um_bool_mesmo_quando_quem_pergunta_passa_um_objeto(da_janela, abre):
+    assert ad.f1_abre_a_lista(F1, False, da_janela, False) is abre
+
+
 OUTRAS_TECLAS = [Tecla("F2"), Tecla("F11"), Tecla("F12"), Tecla("F"), Tecla("ESC"), Tecla("ENTER"), Tecla(""), Tecla("F1", ctrl=True),
                  Tecla("F1", shift=True), Tecla("F1", alt=True), Tecla("F1", ctrl=True, shift=True, alt=True), Tecla("F1", ctrl=True, alt=True), None]
 IDS_DAS_OUTRAS = ["f2", "f11", "f12", "f", "esc", "enter", "sem-nome", "ctrl-f1", "shift-f1", "alt-f1", "ctrl-shift-alt-f1", "ctrl-alt-f1", "nenhuma"]
@@ -512,6 +538,12 @@ IDS_DO_SOM = ["sem-opcoes", "vazias", "ligado", "desligado", "desligado-com-outr
 @pytest.mark.parametrize("opcoes, ligado", CASOS_DO_SOM, ids=IDS_DO_SOM)
 def test_o_som_so_fica_desligado_quando_a_opcao_e_exatamente_falso(opcoes, ligado):
     assert ad.som_ligado(opcoes) is ligado
+
+
+def test_qualquer_mapeamento_vale_como_as_opcoes_do_som_e_nao_so_o_dict():
+    assert ad.som_ligado(types.MappingProxyType({"confirm_sound": False})) is False
+    assert ad.som_ligado(types.MappingProxyType({"confirm_sound": True})) is True
+    assert ad.som_ligado(types.MappingProxyType({})) is True
 
 
 def test_a_chave_do_som_e_a_que_fica_no_arquivo_de_configuracao():

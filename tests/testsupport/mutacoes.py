@@ -511,6 +511,15 @@ def _conta_da_combinacao_depois_da_retencao(texto: str) -> str:
     return sem[:j] + bloco + sem[j:]
 
 
+def _copiado_na_importacao(antes_de: str, copia: str, uso: str, uso_novo: str):
+    """O defeito "a fonte é copiada na importação": a linha `copia` entra no módulo antes de `antes_de` e `uso` passa a ler a cópia (`uso_novo`).
+    Trocar a fonte depois (como os testes fazem) deixa de mudar o que o módulo mostra."""
+    def plantar(texto: str) -> str:
+        assert texto.count(antes_de) == 1 and texto.count(uso) == 1, f"o trecho mudou, atualize o defeito da cópia na importação: {uso!r}"
+        return texto.replace(uso, uso_novo, 1).replace(antes_de, copia + "\n\n\n" + antes_de, 1)
+    return plantar
+
+
 def catalogo() -> list[Mutante]:
     c: list[Mutante] = []
     add = c.append
@@ -1387,6 +1396,9 @@ def catalogo() -> list[Mutante]:
     # dessas peças em main_window.py e command_editor.py, protegida pelo teste estático tests/static/test_ligacao_foco.py.
     TKF = "automationstudio/teclado_foco.py"
     TFU = "automationstudio/teclado_foco_ui.py"
+    # T4b (25.9): a família TAT, a lista de atalhos do F1, a dica "texto (tecla)", a regra do F1 e o som de confirmação (atalhos_do_teclado.py, a regra pura,
+    # com tests/unit/test_atalhos_do_teclado.py).
+    ATD = "automationstudio/atalhos_do_teclado.py"
     # a ligação: que teclas ela consome
     add(_m("TKL01", "teclado", "Ctrl e Alt chegam ao controlador (a ligação não os devolve à janela)", "T3-8: Ctrl+Z desfaz mesmo no meio de uma edição", TKL,
            L("        if tecla.ctrl or tecla.alt:", "            return False", "        identidade"), "        identidade"))
@@ -2591,6 +2603,263 @@ def catalogo() -> list[Mutante]:
            funcao=_conta_da_combinacao_depois_da_retencao))
     add(_m("TAC33", "teclado", "a janela conta à ligação o evento do Qt, e não a tecla traduzida", "A8c: a ligação recebe a mesma tecla que a retenção e o resto", TKU,
            "            self._ligacao.combinacao_chegou(tecla)", "            self._ligacao.combinacao_chegou(evento)"))
+
+    # ---- (T4b) a lista de atalhos do F1, a dica "texto (tecla)", a regra do F1 e o som de confirmação: a regra pura (atalhos_do_teclado.py).
+    # A TAT é só da parte pura. O diálogo, o filtro do F1, os balões e a caixa do som são da TAU (atalhos_ui.py) e da TAJ (a ligação na janela).
+    # Ficam de fora, por serem equivalentes: tirar o `not registro.e_mapa` de `teclas_de_controle` (a ação de um mapa nunca é uma das de `ACAO_DO_CONTROLE`, e a
+    # tabela já a ignora), percorrer `por_acao` em vez de `ACAO_DO_CONTROLE`, juntar o HTML com "" em vez de "\n" e escapar com `quote=True` (o QTextBrowser lê igual).
+    # as constantes e os rótulos
+    add(_m("TAT01", "teclado", "a lista se anuncia (e o F1 a abre) com a tecla F2, que é a da edição de célula",
+           "T4b: o F1 é a tecla da lista, e a linha da janela, a dica do tutorial e a regra dizem a mesma tecla", ATD,
+           'TECLA_DA_LISTA = "F1"', 'TECLA_DA_LISTA = "F2"'))
+    add(_m("TAT02", "teclado", "a chave do som de confirmação muda de nome (a opção que o usuário já gravou deixaria de valer)",
+           "T4b: a chave do som é a mesma que a caixa e o arquivo de configuração usam", ATD,
+           'CHAVE_DO_SOM = "confirm_sound"', 'CHAVE_DO_SOM = "confirmation_sound"'))
+    add(_m("TAT03", "teclado", "a tecla que o plano não registrou aparece em branco, sem dizer que falta",
+           'T4b: o que não tem tecla diz "(sem tecla)"', ATD,
+           'SEM_TECLA = "(sem tecla)"', 'SEM_TECLA = ""'))
+    add(_m("TAT04", "teclado", "a lista diz que o Ctrl+Y desfaz e o Ctrl+Z refaz",
+           "T4b: as teclas de janela da lista são as que a janela liga", ATD,
+           '"janela.desfazer": "Ctrl+Z", "janela.refazer": "Ctrl+Y"', '"janela.desfazer": "Ctrl+Y", "janela.refazer": "Ctrl+Z"'))
+    add(_m("TAT05", "teclado", "a lista manda abrir as Configurações com Ctrl+. em vez de Ctrl+,",
+           "T4b: as teclas de janela da lista são as que a janela liga", ATD,
+           '"janela.config": "Ctrl+,"', '"janela.config": "Ctrl+."'))
+    add(_m("TAT06", "teclado", "Home e End trocam de rótulo na lista", "T4b: cada tecla se lê pelo próprio rótulo", ATD,
+           '"HOME": "Home", "END": "End"', '"HOME": "End", "END": "Home"'))
+    add(_m("TAT07", "teclado", "↑ e ↓ trocam de rótulo na lista", "T4b: cada tecla se lê pelo próprio rótulo", ATD,
+           '"UP": "↑", "DOWN": "↓"', '"UP": "↓", "DOWN": "↑"'))
+    add(_m("TAT08", "teclado", "a linha de editar a tecla mostra \"*\" em vez de \"qualquer tecla\"", "T4b: cada tecla se lê pelo próprio rótulo", ATD,
+           '"*": "qualquer tecla"', '"*": "*"'))
+    add(_m("TAT09", "teclado", "Page Up e Page Down trocam de rótulo na lista", "T4b: cada tecla se lê pelo próprio rótulo", ATD,
+           '"PAGEUP": "Page Up", "PAGEDOWN": "Page Down"', '"PAGEUP": "Page Down", "PAGEDOWN": "Page Up"'))
+    add(_m("TAT10", "teclado", "o rótulo da lista vale mais que o do controlador da edição", "T4b: o rótulo do controlador vale mais que o da lista", ATD,
+           "    return _edicao.ROTULOS.get(chave) or _ROTULOS_DA_LISTA.get(chave) or chave", "    return _ROTULOS_DA_LISTA.get(chave) or _edicao.ROTULOS.get(chave) or chave"))
+    add(_m("TAT11", "teclado", "a tecla sem rótulo conhecido some da lista em vez de aparecer pelo nome", "T4b: sem rótulo, a tecla aparece pelo nome", ATD,
+           "_ROTULOS_DA_LISTA.get(chave) or chave", '_ROTULOS_DA_LISTA.get(chave) or ""'))
+    add(_m("TAT12", "teclado", "os rótulos do controlador são copiados na importação (trocar a fonte depois não muda a lista)", "T4b: a lista lê os rótulos na hora", ATD,
+           funcao=_copiado_na_importacao("def rotulo_da_tecla(chave: str) -> str:", "_COPIA = dict(_edicao.ROTULOS)", "_edicao.ROTULOS.get(chave)", "_COPIA.get(chave)")))
+    # os pedaços de texto
+    add(_m("TAT13", "teclado", "as teclas de uma linha do controlador saem coladas, sem espaço entre elas", "T4b: as teclas de uma linha se leem separadas por espaço", ATD,
+           '    return " ".join(rotulo_da_tecla(chave) for _estado, chave in cobre)', '    return "".join(rotulo_da_tecla(chave) for _estado, chave in cobre)'))
+    add(_m("TAT14", "teclado", "a frase da edição entra na lista com a inicial maiúscula", "T4b: o que a lista diz da edição é uma oração só, em minúscula", ATD,
+           "    return frase[:1].lower() + frase[1:]", "    return frase"))
+    add(_m("TAT15", "teclado", "a frase da edição entra na lista toda em minúscula (Enter e Esc viram enter e esc)", "T4b: só a inicial da frase vai para a minúscula", ATD,
+           "    return frase[:1].lower() + frase[1:]", "    return frase.lower()"))
+    add(_m("TAT16", "teclado", "a janela do Enter duplo aparece com ponto em vez de vírgula (0.4 s)", "T4b: os segundos se leem com vírgula", ATD,
+           '    return f"{valor:g}".replace(".", ",")', '    return f"{valor:g}"'))
+    add(_m("TAT17", "teclado", "os segundos aparecem sempre com uma casa (1,0 e 0,8 em vez de 1 e 0,75)", "T4b: os segundos aparecem como são, sem casa a mais nem a menos", ATD,
+           '    return f"{valor:g}".replace(".", ",")', '    return f"{valor:.1f}".replace(".", ",")'))
+    add(_m("TAT18", "teclado", "a frase da edição mantém os \"·\" da barra de status", "T4b: a frase da lista troca os \"·\" por \";\"", ATD,
+           '.replace("  ·  ", "; ")', ""))
+    add(_m("TAT19", "teclado", "a frase da edição separa as partes por vírgula em vez de ponto e vírgula", "T4b: a frase da lista troca os \"·\" por \";\"", ATD,
+           '.replace("  ·  ", "; ")', '.replace("  ·  ", ", ")'))
+    add(_m("TAT20", "teclado", "a frase da edição não passa pela minúscula (\"ao editar o texto: Digite…\")", "T4b: o que a lista diz da edição é uma oração só, em minúscula", ATD,
+           '    return _com_minuscula(_edicao.dica_do_estado(estado).replace("  ·  ", "; "))', '    return _edicao.dica_do_estado(estado).replace("  ·  ", "; ")'))
+    add(_m("TAT21", "teclado", "a função que escreve a dica de cada estado é copiada na importação (trocar a fonte depois não muda a lista)", "T4b: a frase da edição é lida na hora", ATD,
+           funcao=_copiado_na_importacao("def _dica_da_edicao(estado: Estado) -> str:", "_DICA = _edicao.dica_do_estado", "_edicao.dica_do_estado(estado)", "_DICA(estado)")))
+    add(_m("TAT22", "teclado", "as opções do Insert esquecem o \"Esc cancela\"", "T4b: o Insert diz as mesmas opções que o seletor escreve na barra de status", ATD,
+           ', "Esc cancela"]', "]"))
+    add(_m("TAT23", "teclado", "as opções do Insert esquecem a barra lateral (mover, rolar, esperar)", "T4b: o Insert diz as mesmas opções que o seletor escreve na barra de status", ATD,
+           '+ [f"{_novo.LETRA_DA_BARRA_LATERAL} {_novo.ROTULO_DA_BARRA_LATERAL}", "Esc cancela"]', '+ ["Esc cancela"]'))
+    add(_m("TAT24", "teclado", "as opções do Insert se separam por \" · \" (um espaço de cada lado) e não por dois", "T4b: o Insert diz as mesmas opções que o seletor escreve na barra de status", ATD,
+           '    return "  ·  ".join(opcoes)', '    return " · ".join(opcoes)'))
+    add(_m("TAT25", "teclado", "as opções do Insert saem na ordem inversa à do seletor", "T4b: o Insert diz as mesmas opções que o seletor escreve na barra de status", ATD,
+           "for t in _novo.TIPOS]", "for t in reversed(_novo.TIPOS)]"))
+    add(_m("TAT26", "teclado", "cada opção do Insert diz o rótulo e depois a letra (\"tecla T\")", "T4b: o Insert diz as mesmas opções que o seletor escreve na barra de status", ATD,
+           'f"{t.letra} {t.rotulo}"', 'f"{t.rotulo} {t.letra}"'))
+    add(_m("TAT27", "teclado", "os tipos do seletor são copiados na importação (trocar a fonte depois não muda a lista)", "T4b: as letras do Insert são lidas do seletor na hora", ATD,
+           funcao=_copiado_na_importacao("def _opcoes_do_insert() -> str:", "_TIPOS = tuple(_novo.TIPOS)", "for t in _novo.TIPOS]", "for t in _TIPOS]")))
+    add(_m("TAT28", "teclado", "a linha do controlador não guarda as teclas que cobre (a cobertura passa a não ver nada)", "T4b: cada tecla do controlador está em uma linha da lista, e só uma", ATD,
+           "    return Linha(chave, _teclas_de(cobre), faz, cobre)", "    return Linha(chave, _teclas_de(cobre), faz)"))
+    add(_m("TAT29", "teclado", "a linha do controlador troca as teclas pelo texto do que elas fazem", "T4b: cada linha tem as teclas na primeira coluna e o que fazem na segunda", ATD,
+           "    return Linha(chave, _teclas_de(cobre), faz, cobre)", "    return Linha(chave, faz, _teclas_de(cobre), cobre)"))
+    add(_m("TAT30", "teclado", "as teclas de um campo são atribuídas ao estado de navegação", "T4b: cada tecla do controlador é coberta no estado a que pertence", ATD,
+           "    return tuple((estado, tecla) for tecla in teclas)", "    return tuple((Estado.NAVEGANDO, tecla) for tecla in teclas)"))
+    # em qualquer lugar da janela
+    add(_m("TAT31", "teclado", "a linha do F1 traz a tecla escrita à mão (trocar a tecla da lista não a muda)", "T4b: a tecla da lista é uma só, na linha, no tutorial e na regra do F1", ATD,
+           'Linha("janela.f1", TECLA_DA_LISTA, ', 'Linha("janela.f1", "F1", '))
+    add(_m("TAT32", "teclado", "a frase do F1 traz a tecla escrita à mão (trocar a tecla da lista não a muda)", "T4b: a tecla da lista é uma só, na linha, no tutorial e na regra do F1", ATD,
+           'f"mostra esta lista ({TECLA_DA_LISTA}, Esc ou Enter a fecham)"', '"mostra esta lista (F1, Esc ou Enter a fecham)"'))
+    add(_m("TAT33", "teclado", "a linha das Configurações traz o Ctrl+, escrito à mão (a tabela única deixa de valer)", "T4b: as teclas de janela vêm da tabela única, que o teste estático confere com a janela", ATD,
+           'Linha("janela.config", atalhos["janela.config"],', 'Linha("janela.config", "Ctrl+,",'))
+    add(_m("TAT34", "teclado", "a linha do desfazer mostra a tecla do refazer", "T4b: as teclas de janela vêm da tabela única, que o teste estático confere com a janela", ATD,
+           'Linha("janela.desfazer", atalhos["janela.desfazer"],', 'Linha("janela.desfazer", atalhos["janela.refazer"],'))
+    add(_m("TAT35", "teclado", "a linha do refazer mostra a tecla do desfazer", "T4b: as teclas de janela vêm da tabela única, que o teste estático confere com a janela", ATD,
+           'Linha("janela.refazer", atalhos["janela.refazer"],', 'Linha("janela.refazer", atalhos["janela.desfazer"],'))
+    add(_m("TAT36", "teclado", "a tabela das teclas de janela é copiada na importação (trocar a tabela depois não muda a lista)", "T4b: as teclas de janela vêm da tabela única", ATD,
+           funcao=_copiado_na_importacao("def _da_janela() -> tuple[Linha, ...]:", "_JANELAS = dict(ATALHOS_DE_JANELA)", "    atalhos = ATALHOS_DE_JANELA", "    atalhos = _JANELAS")))
+    add(_m("TAT37", "teclado", "a linha do Esc esquece de dizer que ele cancela uma edição pelo teclado", "T4b: o texto de cada linha é o da tabela esperada", ATD,
+           "volta à tela anterior; numa edição pelo teclado, cancela a edição", "volta à tela anterior"))
+    add(_m("TAT38", "teclado", "a linha do botão diz só Espaço (o Enter também aciona o botão em foco)", "T4b: o texto de cada linha é o da tabela esperada", ATD,
+           'Linha("janela.botao", "Espaço ou Enter",', 'Linha("janela.botao", "Espaço",'))
+    # a lista de comandos
+    add(_m("TAT39", "teclado", "a linha do Enter cobre o F2 (e o Enter fica sem linha)", "T4b: cada tecla do controlador está em uma linha da lista, e só uma", ATD,
+           '_do_controlador("lista.enter", ((navegando, "ENTER"),),', '_do_controlador("lista.enter", ((navegando, "F2"),),'))
+    add(_m("TAT40", "teclado", "a linha do Shift+Enter cobre o Enter", "T4b: cada tecla do controlador está em uma linha da lista, e só uma", ATD,
+           '"lista.shift_enter", ((navegando, "SHIFT+ENTER"),)', '"lista.shift_enter", ((navegando, "ENTER"),)'))
+    add(_m("TAT41", "teclado", "a linha do apóstrofo cobre o apóstrofo do tempo apertado, e não o da lista", "T4b: cada tecla do controlador é coberta no estado a que pertence", ATD,
+           '"lista.apostrofo", ((navegando,', '"lista.apostrofo", ((Estado.TEMPO,'))
+    add(_m("TAT42", "teclado", "a lista esquece a linha do F2", "T4b: cada tecla do controlador está em uma linha da lista, e só uma", ATD,
+           L('        _do_controlador("lista.f2", ((navegando, "F2"),), "edita a célula atual"),', ""), ""))
+    add(_m("TAT43", "teclado", "a linha das setas esquece as setas para os lados", "T4b: o texto de cada linha é o da tabela esperada", ATD,
+           'Linha("lista.setas", "↑ ↓ ← →",', 'Linha("lista.setas", "↑ ↓",'))
+    add(_m("TAT44", "teclado", "a linha do Insert esquece de dizer o que vem depois dele (as letras do tipo)", "T4b: o Insert diz as mesmas opções que o seletor escreve na barra de status", ATD,
+           'f"cria um comando novo depois do selecionado; em seguida: {_opcoes_do_insert()}"', '"cria um comando novo depois do selecionado"'))
+    # editando pelo teclado
+    add(_m("TAT45", "teclado", "a linha do Enter duplo traz \"Enter\" escrito à mão (o rótulo do controlador deixa de valer)", "T4b: os rótulos vêm do controlador, lidos na hora", ATD,
+           '    enter = rotulo_da_tecla("ENTER")', '    enter = "Enter"'))
+    add(_m("TAT46", "teclado", "a janela do Enter duplo vem escrita à mão (0,4 s)", "T4b: a janela do Enter duplo é lida do controlador na hora", ATD,
+           "(em até {_segundos(_edicao.JANELA_ENTER_DUPLO)} s)", "(em até 0,4 s)"))
+    add(_m("TAT47", "teclado", "a janela do Enter duplo é copiada na importação (trocar a fonte depois não muda a lista)", "T4b: a janela do Enter duplo é lida do controlador na hora", ATD,
+           funcao=_copiado_na_importacao("def _da_edicao() -> tuple[Linha, ...]:", "_JANELA = _edicao.JANELA_ENTER_DUPLO", "_segundos(_edicao.JANELA_ENTER_DUPLO)", "_segundos(_JANELA)")))
+    add(_m("TAT48", "teclado", "a linha do texto não cobre o Esc do campo de texto", "T4b: cada tecla do controlador está em uma linha da lista, e só uma", ATD,
+           '_do_estado(Estado.TEXTO, ("ENTER", "ESC"))', '_do_estado(Estado.TEXTO, ("ENTER",))'))
+    add(_m("TAT49", "teclado", "a linha do botão do mouse diz a frase da espera", "T4b: o que a lista diz da edição é a frase da barra de status do mesmo estado", ATD,
+           'f"ao editar o botão do mouse: {_dica_da_edicao(Estado.BOTAO)}"', 'f"ao editar o botão do mouse: {_dica_da_edicao(Estado.ESPERA)}"'))
+    add(_m("TAT50", "teclado", "a linha do tempo apertado cobre as teclas do estado da espera", "T4b: cada tecla do controlador é coberta no estado a que pertence", ATD,
+           '_do_estado(Estado.TEMPO, ("LEFT"', '_do_estado(Estado.ESPERA, ("LEFT"'))
+    add(_m("TAT51", "teclado", "a linha do tempo apertado esquece o apóstrofo", "T4b: cada tecla do controlador está em uma linha da lista, e só uma", ATD,
+           '("LEFT", "RIGHT", "ENTER", "ESC", "\'")', '("LEFT", "RIGHT", "ENTER", "ESC")'))
+    add(_m("TAT52", "teclado", "a linha da espera esquece a seta para a direita", "T4b: cada tecla do controlador está em uma linha da lista, e só uma", ATD,
+           '_do_estado(Estado.ESPERA, ("LEFT", "RIGHT", "ENTER", "ESC"))', '_do_estado(Estado.ESPERA, ("LEFT", "ENTER", "ESC"))'))
+    add(_m("TAT53", "teclado", "a linha de editar a tecla cobre o Esc, e não \"qualquer tecla\"", "T4b: cada tecla do controlador está em uma linha da lista, e só uma", ATD,
+           '    tecla = ((Estado.TECLA, "*"),)', '    tecla = ((Estado.TECLA, "ESC"),)'))
+    add(_m("TAT54", "teclado", "o Enter duplo se lê \"Enter Enter\", sem a vírgula", "T4b: o texto de cada linha é o da tabela esperada", ATD,
+           'Linha("edicao.enter_duplo", f"{enter}, {enter}",', 'Linha("edicao.enter_duplo", f"{enter} {enter}",'))
+    add(_m("TAT55", "teclado", "a linha do tempo apertado diz a frase da espera", "T4b: o que a lista diz da edição é a frase da barra de status do mesmo estado", ATD,
+           'f"ao editar o tempo apertado: {_dica_da_edicao(Estado.TEMPO)}"', 'f"ao editar o tempo apertado: {_dica_da_edicao(Estado.ESPERA)}"'))
+    add(_m("TAT56", "teclado", "a linha da espera diz a frase do tempo apertado", "T4b: o que a lista diz da edição é a frase da barra de status do mesmo estado", ATD,
+           'f"ao editar a espera: {_dica_da_edicao(Estado.ESPERA)}"', 'f"ao editar a espera: {_dica_da_edicao(Estado.TEMPO)}"'))
+    add(_m("TAT57", "teclado", "a linha do texto diz a frase do botão do mouse", "T4b: o que a lista diz da edição é a frase da barra de status do mesmo estado", ATD,
+           'f"ao editar o texto: {_dica_da_edicao(Estado.TEXTO)}"', 'f"ao editar o texto: {_dica_da_edicao(Estado.BOTAO)}"'))
+    # as Configurações
+    add(_m("TAT58", "teclado", "as guias esquecem o End (a última guia)", "T4b: as teclas das guias vêm do módulo do foco, na hora", ATD,
+           "_foco.TECLA_PRIMEIRA, _foco.TECLA_ULTIMA)", "_foco.TECLA_PRIMEIRA)"))
+    add(_m("TAT59", "teclado", "as guias dizem → ← (a seguinte antes da anterior)", "T4b: as teclas das guias vêm do módulo do foco, na hora", ATD,
+           "(_foco.TECLA_ANTERIOR, _foco.TECLA_SEGUINTE,", "(_foco.TECLA_SEGUINTE, _foco.TECLA_ANTERIOR,"))
+    add(_m("TAT60", "teclado", "a linha que entra na página da guia traz a seta escrita à mão", "T4b: as teclas das guias vêm do módulo do foco, na hora", ATD,
+           'Linha("config.entrar", rotulo_da_tecla(_foco.TECLA_ENTRAR),', 'Linha("config.entrar", "↓",'))
+    add(_m("TAT61", "teclado", "as teclas das guias saem coladas, sem espaço entre elas", "T4b: as teclas de uma linha se leem separadas por espaço", ATD,
+           '" ".join(rotulo_da_tecla(chave) for chave in guias)', '"".join(rotulo_da_tecla(chave) for chave in guias)'))
+    add(_m("TAT62", "teclado", "as teclas das guias são copiadas na importação (trocar a fonte depois não muda a lista)", "T4b: as teclas das guias vêm do módulo do foco, na hora", ATD,
+           funcao=_copiado_na_importacao("def _das_configuracoes() -> tuple[Linha, ...]:", "_GUIAS = (_foco.TECLA_ANTERIOR, _foco.TECLA_SEGUINTE, _foco.TECLA_PRIMEIRA, _foco.TECLA_ULTIMA)",
+                                         "    guias = (_foco.TECLA_ANTERIOR, _foco.TECLA_SEGUINTE, _foco.TECLA_PRIMEIRA, _foco.TECLA_ULTIMA)", "    guias = _GUIAS")))
+    # as teclas globais
+    add(_m("TAT63", "teclado", "a tecla registrada aparece com os espaços das pontas", "T4b: a tecla aparece como o usuário a escreveu, sem os espaços das pontas", ATD,
+           '    texto = valor.strip() if isinstance(valor, str) else ""', '    texto = valor if isinstance(valor, str) else ""'))
+    add(_m("TAT64", "teclado", "a tecla em branco aparece em branco, sem dizer \"(sem tecla)\"", 'T4b: o que não tem tecla diz "(sem tecla)"', ATD,
+           "    return texto or SEM_TECLA", "    return texto"))
+    add(_m("TAT65", "teclado", "um valor que não é texto (número, lista) aparece como se fosse a tecla", 'T4b: o que não é uma tecla escrita diz "(sem tecla)"', ATD,
+           '    texto = valor.strip() if isinstance(valor, str) else ""', '    texto = str(valor).strip() if valor else ""'))
+    add(_m("TAT66", "teclado", "a tecla que falta no mapeamento derruba a lista (KeyError)", 'T4b: só a tecla que falta diz "(sem tecla)", as outras seguem', ATD,
+           "    valor = globais.get(chave)", "    valor = globais[chave]"))
+    add(_m("TAT67", "teclado", "montar a lista tira as teclas do mapeamento que o chamador passou", "T4b: a chamada não mexe no argumento", ATD,
+           "    valor = globais.get(chave)", "    valor = globais.pop(chave, None)"))
+    add(_m("TAT68", "teclado", "um mapeamento vazio (nenhuma tecla registrada) é tratado como \"sem gerenciador de teclas globais\"", "T4b: sem teclas registradas as cinco dizem (sem tecla); só sem o gerenciador a seção some", ATD,
+           "    if globais is None:", "    if not globais:"))
+    add(_m("TAT69", "teclado", "as teclas globais seguem os rótulos da ativação, e não a ordem dela", "T4b: as teclas globais seguem a ordem da ativação, lida na hora", ATD,
+           "for chave in _ativacao.ORDEM_CONTROLE]", "for chave in _ativacao.ROTULOS_CONTROLE]"))
+    add(_m("TAT70", "teclado", "a ordem das teclas globais é copiada na importação (trocar a fonte depois não muda a lista)", "T4b: as teclas globais seguem a ordem da ativação, lida na hora", ATD,
+           funcao=_copiado_na_importacao("def _tecla_registrada(globais: Mapping[str, object], chave: str) -> str:", "_ORDEM = tuple(_ativacao.ORDEM_CONTROLE)",
+                                         "for chave in _ativacao.ORDEM_CONTROLE]", "for chave in _ORDEM]")))
+    add(_m("TAT71", "teclado", "os rótulos dos controles entram na lista com a inicial maiúscula", "T4b: o que cada tecla global faz é o rótulo da ativação, em minúscula", ATD,
+           "_com_minuscula(_ativacao.ROTULOS_CONTROLE[chave])", "_ativacao.ROTULOS_CONTROLE[chave]"))
+    add(_m("TAT72", "teclado", "os rótulos dos controles são copiados na importação (trocar a fonte depois não muda a lista)", "T4b: os rótulos das teclas globais são lidos da ativação na hora", ATD,
+           funcao=_copiado_na_importacao("def _tecla_registrada(globais: Mapping[str, object], chave: str) -> str:", "_ROTULOS = dict(_ativacao.ROTULOS_CONTROLE)",
+                                         "_ativacao.ROTULOS_CONTROLE[chave]", "_ROTULOS[chave]")))
+    add(_m("TAT73", "teclado", "sem o gerenciador de teclas globais a seção diz que as teclas valem em segundo plano", "T4b: sem o gerenciador a seção diz que está indisponível", ATD,
+           'return Secao("globais", "Teclas globais", (), NOTA_SEM_GLOBAIS)', 'return Secao("globais", "Teclas globais", (), NOTA_DAS_GLOBAIS)'))
+    add(_m("TAT74", "teclado", "com o gerenciador a seção diz que as teclas estão indisponíveis", "T4b: com o gerenciador a seção diz que valem em segundo plano", ATD,
+           'tuple(linhas), NOTA_DAS_GLOBAIS)', 'tuple(linhas), NOTA_SEM_GLOBAIS)'))
+    add(_m("TAT75", "teclado", "a lista esquece a linha da tecla de cada automação", "T4b: a seção das teclas globais traz a linha da automação", ATD,
+           '    linhas.append(Linha("globais.automacao",', '    (Linha("globais.automacao",'))
+    # as seções
+    add(_m("TAT76", "teclado", "a seção da lista de comandos vem antes da seção da janela", "T4b: as cinco seções na ordem", ATD,
+           L('        Secao("janela", "Em qualquer lugar da janela", _da_janela()),', '        Secao("lista", "Lista de comandos (com o foco nela)", _da_lista()),'),
+           L('        Secao("lista", "Lista de comandos (com o foco nela)", _da_lista()),', '        Secao("janela", "Em qualquer lugar da janela", _da_janela()),')))
+    add(_m("TAT77", "teclado", "a lista esquece a seção das teclas globais", "T4b: as cinco seções na ordem", ATD,
+           L("        _das_globais(globais),", "    )"), "    )"))
+    # as teclas de controle que o plano registrou
+    add(_m("TAT78", "teclado", "as teclas de controle vêm só das ações de mapa (nenhuma tecla de controle é registrada)", "T4b: a lista usa as teclas de controle que o plano registrou", ATD,
+           "for registro in registros if not registro.e_mapa}", "for registro in registros if registro.e_mapa}"))
+    add(_m("TAT79", "teclado", "a tecla de controle registrada vira o nome do controle (\"Parar tudo agora\")", "T4b: a lista usa a tecla que o plano registrou", ATD,
+           "{registro.acao: registro.tecla for", "{registro.acao: registro.nome for"))
+    add(_m("TAT80", "teclado", "o controle que ficou sem tecla no plano derruba a lista (KeyError)", "T4b: a tecla vazia, inválida ou repetida não aparece", ATD,
+           "ACAO_DO_CONTROLE.items() if acao in por_acao}", "ACAO_DO_CONTROLE.items()}"))
+    add(_m("TAT81", "teclado", "as teclas de controle voltam com o nome da ação (\"control:pause\") em vez da chave de configuração", "T4b: as teclas voltam na chave de configuração (\"pause\")", ATD,
+           "return {chave: por_acao[acao] for", "return {acao: por_acao[acao] for"))
+    # o HTML
+    add(_m("TAT82", "teclado", "o HTML não escapa nada (o que o usuário escreveu numa tecla vira marca)", "T4b: tudo vai escapado no HTML", ATD,
+           "    return html.escape(texto, quote=False)", "    return texto"))
+    add(_m("TAT83", "teclado", "o HTML não escapa as teclas de uma linha", "T4b: tudo vai escapado no HTML", ATD,
+           "<td><b>{_escapado(linha.teclas)}</b></td>", "<td><b>{linha.teclas}</b></td>"))
+    add(_m("TAT84", "teclado", "o HTML não escapa o que a linha faz", "T4b: tudo vai escapado no HTML", ATD,
+           "<td>{_escapado(linha.faz)}</td>", "<td>{linha.faz}</td>"))
+    add(_m("TAT85", "teclado", "o HTML não escapa o título da seção", "T4b: tudo vai escapado no HTML", ATD,
+           "<h3>{_escapado(secao.titulo)}</h3>", "<h3>{secao.titulo}</h3>"))
+    add(_m("TAT86", "teclado", "o HTML não escapa a nota da seção", "T4b: tudo vai escapado no HTML", ATD,
+           "<p>{_escapado(secao.nota)}</p>", "<p>{secao.nota}</p>"))
+    add(_m("TAT87", "teclado", "toda seção ganha um parágrafo de nota, mesmo sem nota", "T4b: só a seção que tem nota ganha o parágrafo", ATD,
+           "        if secao.nota:", "        if True:"))
+    add(_m("TAT88", "teclado", "toda seção ganha uma tabela, mesmo sem linhas", "T4b: só a seção que tem linhas ganha a tabela", ATD,
+           "        if secao.linhas:", "        if True:"))
+    add(_m("TAT89", "teclado", "a tabela do HTML põe o que a linha faz na primeira coluna e as teclas na segunda", "T4b: as teclas na primeira coluna, em negrito, e o que fazem na segunda", ATD,
+           "<td><b>{_escapado(linha.teclas)}</b></td><td>{_escapado(linha.faz)}</td>", "<td><b>{_escapado(linha.faz)}</b></td><td>{_escapado(linha.teclas)}</td>"))
+    add(_m("TAT90", "teclado", "a tabela do HTML ganha uma cor de fundo fixa (ilegível no tema escuro)", "T4b: o HTML não fixa cor nem estilo, valem as do tema", ATD,
+           '<table cellspacing="0" cellpadding="4">', '<table cellspacing="0" cellpadding="4" bgcolor="#ffffff">'))
+    # a dica dos botões
+    add(_m("TAT91", "teclado", "a dica do botão mantém os espaços das pontas da tecla", "T4b: a dica é \"texto (tecla)\", com a tecla sem os espaços das pontas", ATD,
+           '    tecla = tecla.strip() if isinstance(tecla, str) else ""', '    tecla = tecla if isinstance(tecla, str) else ""'))
+    add(_m("TAT92", "teclado", "o botão sem tecla ganha parênteses vazios", "T4b: sem tecla, a dica é o texto de sempre", ATD,
+           '    return f"{texto} ({tecla})" if tecla else texto', '    return f"{texto} ({tecla})"'))
+    add(_m("TAT93", "teclado", "a tecla da dica vem entre colchetes em vez de parênteses", "T4b: a dica é \"texto (tecla)\"", ATD,
+           'f"{texto} ({tecla})" if tecla', 'f"{texto} [{tecla}]" if tecla'))
+    add(_m("TAT94", "teclado", "a tecla da dica vem colada ao texto, sem espaço antes do parêntese", "T4b: a dica é \"texto (tecla)\"", ATD,
+           'f"{texto} ({tecla})" if tecla', 'f"{texto}({tecla})" if tecla'))
+    add(_m("TAT95", "teclado", "a dica do tutorial traz o F1 escrito à mão (trocar a tecla da lista não a muda)", "T4b: a tecla da lista é uma só, na linha, no tutorial e na regra do F1", ATD,
+           'f"{TECLA_DA_LISTA} mostra os atalhos do teclado"', '"F1 mostra os atalhos do teclado"'))
+    add(_m("TAT96", "teclado", "a dica do tutorial diz que o F1 abre a ajuda, e não a lista de atalhos", "T4b: a dica do tutorial diz que o F1 mostra os atalhos do teclado", ATD,
+           "mostra os atalhos do teclado", "abre a ajuda"))
+    # quando o F1 abre a lista
+    add(_m("TAT97", "teclado", "o F1 sem tecla (None) derruba o filtro de eventos", "T4b: só o F1 sozinho abre a lista e a regra nunca quebra", ATD,
+           "    if tecla is None or tecla.nome != TECLA_DA_LISTA or", "    if tecla.nome != TECLA_DA_LISTA or"))
+    add(_m("TAT98", "teclado", "a lista abre com qualquer tecla que NÃO seja o F1", "T4b: só o F1 sozinho abre a lista", ATD,
+           "tecla.nome != TECLA_DA_LISTA", "tecla.nome == TECLA_DA_LISTA"))
+    add(_m("TAT99", "teclado", "Ctrl+F1 também abre a lista", "T4b: o F1 com modificador não abre a lista", ATD,
+           "or tecla.ctrl or tecla.shift or tecla.alt:", "or tecla.shift or tecla.alt:"))
+    add(_m("TAT100", "teclado", "Shift+F1 também abre a lista", "T4b: o F1 com modificador não abre a lista", ATD,
+           "or tecla.ctrl or tecla.shift or tecla.alt:", "or tecla.ctrl or tecla.alt:"))
+    add(_m("TAT101", "teclado", "Alt+F1 também abre a lista", "T4b: o F1 com modificador não abre a lista", ATD,
+           "or tecla.ctrl or tecla.shift or tecla.alt:", "or tecla.ctrl or tecla.shift:"))
+    add(_m("TAT102", "teclado", "o F1 abre a lista também a partir de um diálogo (abriria uma segunda sobre a primeira)", "T4b: o F1 só abre a lista de um widget da janela principal", ATD,
+           "    return bool(da_janela) and not repeticao and not editando", "    return not repeticao and not editando"))
+    add(_m("TAT103", "teclado", "segurar o F1 abre a lista de novo a cada repetição", "T4b: o F1 segurado abre a lista uma vez só", ATD,
+           "    return bool(da_janela) and not repeticao and not editando", "    return bool(da_janela) and not editando"))
+    add(_m("TAT104", "teclado", "o F1 abre a lista no meio de uma edição pelo teclado", "T4b: o F1 não abre a lista no meio de uma edição", ATD,
+           "    return bool(da_janela) and not repeticao and not editando", "    return bool(da_janela) and not repeticao"))
+    add(_m("TAT105", "teclado", "basta uma das três condições (janela, sem repetição ou fora de edição) para o F1 abrir a lista", "T4b: o F1 só abre quando as três condições valem juntas", ATD,
+           "    return bool(da_janela) and not repeticao and not editando", "    return bool(da_janela) or (not repeticao and not editando)"))
+    add(_m("TAT106", "teclado", "a regra devolve o próprio objeto que veio em `da_janela`, e não um verdadeiro ou falso", "T4b: a regra sempre devolve um bool", ATD,
+           "    return bool(da_janela) and not repeticao and not editando", "    return da_janela and not repeticao and not editando"))
+    # o som de confirmação
+    add(_m("TAT107", "teclado", "sem opções (None) o som derruba o aviso (AttributeError)", "T4b: opções ausentes ou de outro tipo deixam o som ligado", ATD,
+           L("    if not isinstance(opcoes, Mapping):", "        return True", "    return opcoes.get(CHAVE_DO_SOM, True) is not False"),
+           "    return opcoes.get(CHAVE_DO_SOM, True) is not False"))
+    add(_m("TAT108", "teclado", "o zero conta como som desligado", "T4b: só o falso exato desliga o som", ATD,
+           "opcoes.get(CHAVE_DO_SOM, True) is not False", "opcoes.get(CHAVE_DO_SOM, True) != False  # noqa: E712"))
+    add(_m("TAT109", "teclado", "qualquer valor falso (zero, texto vazio, lista vazia) desliga o som", "T4b: só o falso exato desliga o som", ATD,
+           "    return opcoes.get(CHAVE_DO_SOM, True) is not False", "    return bool(opcoes.get(CHAVE_DO_SOM, True))"))
+    add(_m("TAT110", "teclado", "sem a chave nas opções o som fica desligado", "T4b: o som é ligado de fábrica", ATD,
+           "opcoes.get(CHAVE_DO_SOM, True) is not False", "opcoes.get(CHAVE_DO_SOM, False) is not False"))
+    add(_m("TAT111", "teclado", "opções de outro tipo (lista, texto) deixam o som desligado", "T4b: opções ausentes ou de outro tipo deixam o som ligado", ATD,
+           L("    if not isinstance(opcoes, Mapping):", "        return True"), L("    if not isinstance(opcoes, Mapping):", "        return False")))
+    add(_m("TAT112", "teclado", "só um dict (e não outro mapeamento) vale como opções do som", "T4b: qualquer mapeamento de opções vale", ATD,
+           "isinstance(opcoes, Mapping)", "isinstance(opcoes, dict)"))
+    # os dados da lista são imutáveis
+    add(_m("TAT113", "teclado", "a linha da lista deixa de ser imutável", "T4b: linhas e seções são imutáveis", ATD,
+           L("@dataclass(frozen=True)", "class Linha:"), L("@dataclass", "class Linha:")))
+    add(_m("TAT114", "teclado", "a seção da lista deixa de ser imutável", "T4b: linhas e seções são imutáveis", ATD,
+           L("@dataclass(frozen=True)", "class Secao:"), L("@dataclass", "class Secao:")))
 
     # ---- as regras ligadas à ativação (ativacao.py, ativacao_ui.py) e à janela (main_window.py, protegida pelo teste estático)
     add(_m("ATV63", "ativacao", "a tecla que o mapa JÁ TEM passa a ser recusada se for reservada (mapas antigos deixariam de salvar)",
