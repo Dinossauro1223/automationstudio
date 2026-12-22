@@ -318,13 +318,14 @@ def _campo(painel, nome: str):
 
 
 def _selecionar(janela, *linhas: int) -> None:
-    """Deixa selecionadas SÓ as `linhas` (a primeira fica atual), como o usuário que clica e depois Ctrl+clica."""
+    """Deixa selecionadas SÓ as `linhas` (a primeira fica atual), como o usuário que clica e depois Ctrl+clica. A linha atual vai PRIMEIRO: num QTableWidget de seleção
+    estendida o `setCurrentCell` limpa a seleção e seleciona só a linha atual (a rodada vermelha do Actions mostrou: pedir as linhas 2 e 3 deixava só a 2)."""
     tabela = janela.command_table.table
     modelo, selecao = tabela.model(), tabela.selectionModel()
     tabela.clearSelection()
+    tabela.setCurrentCell(linhas[0], 0)
     for linha in linhas:
         selecao.select(modelo.index(linha, 0), QItemSelectionModel.Select | QItemSelectionModel.Rows)
-    tabela.setCurrentCell(linhas[0], 0)
     processar_eventos(0)
     assert janela.command_table._selected_rows() == sorted(linhas), f"a seleção ficou {janela.command_table._selected_rows()} e não {sorted(linhas)}"
 
