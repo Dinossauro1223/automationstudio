@@ -70,7 +70,7 @@ CAMPOS_DAS_PAGINAS = (
     ("mode", "kt", "mt", "ko", "mo", "show_min", "show_keyboard", "show_mouse", "click", "top"),
     ("rk", "rb", "rm", "rs", "rd", "rmerge", "rj", "rsamp", "ik", "im"),
     ("maps_path", ESCOLHER_PASTA),
-    ("pause", "resume", "emergency", "record_toggle", "record_cancel", "undo_ram"),
+    ("pause", "resume", "emergency", "record_toggle", "record_cancel", "undo_ram", "confirm_sound"),   # a caixa do som entrou por último no 25.9 (T4b)
     ("text_interval", "app_stable", "app_after", "app_wait_timeout", "app_learning"),
 )
 _POLITICAS = {0: "NoFocus", 1: "TabFocus", 2: "ClickFocus", 11: "StrongFocus", 15: "WheelFocus"}

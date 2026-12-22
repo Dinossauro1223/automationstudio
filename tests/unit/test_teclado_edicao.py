@@ -990,17 +990,18 @@ def test_a_chave_de_uma_tecla(tecla, chave):
     assert chave_da_tecla(tecla) == chave
 
 
-def test_a_dica_da_navegacao_cita_os_quatro_atalhos_do_controlador_e_o_insert_da_ligacao():
-    """O Insert (T3b) é da ligação, não do controlador: fica fora de TECLAS_DO_ESTADO (o teste acima prova que a tabela é o que o controlador FAZ), mas
-    a barra de status tem de ensiná-lo junto com os outros."""
+def test_a_dica_da_navegacao_cita_os_quatro_atalhos_do_controlador_o_insert_da_ligacao_e_o_f1_da_janela():
+    """O Insert (T3b) é da ligação e o F1 (T4b) é da janela, não do controlador: ficam fora de TECLAS_DO_ESTADO (o teste acima prova que a tabela é o que o
+    controlador FAZ), mas a barra de status tem de ensiná-los junto com os outros."""
     dica = dica_do_estado(Estado.NAVEGANDO)
-    for trecho in ("Enter", "'", "F2", "Shift+Enter", "Insert"):
+    for trecho in ("F1", "Enter", "'", "F2", "Shift+Enter", "Insert"):
         assert trecho in dica
-    assert "INSERT" not in TECLAS_DO_ESTADO[Estado.NAVEGANDO]
+    assert "INSERT" not in TECLAS_DO_ESTADO[Estado.NAVEGANDO] and "F1" not in TECLAS_DO_ESTADO[Estado.NAVEGANDO]
 
 
-def test_a_dica_da_navegacao_e_a_frase_exata_da_ficha_do_t3b():
-    assert DICA_NAVEGANDO == ("Enter edita este comando  ·  Insert cria um comando  ·  ' edita a espera antes dele  ·  F2 edita a célula  ·  "
+def test_a_dica_da_navegacao_e_a_frase_exata_da_ficha_do_t4b():
+    """A do T3b com o F1 na frente (T4b-9): quem não sabe nenhuma tecla aprende primeiro a que mostra todas."""
+    assert DICA_NAVEGANDO == ("F1 atalhos  ·  Enter edita este comando  ·  Insert cria um comando  ·  ' edita a espera antes dele  ·  F2 edita a célula  ·  "
                               "Shift+Enter abre os detalhes")
     assert dica_do_estado(Estado.NAVEGANDO) == DICA_NAVEGANDO
 

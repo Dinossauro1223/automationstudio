@@ -244,15 +244,15 @@ def abrir_janela(gui_real, tmp_path):
 
 @pytest.fixture
 def sem_erro_do_teclado(runtime_log):
-    """O log de execução do teste (a mesma lista de `runtime_log`), com uma conferência no FIM: nenhuma linha `TECLADO_EDICAO` nem `TECLADO_FOCO` pode sobrar nele.
+    """O log de execução do teste (a mesma lista de `runtime_log`), com uma conferência no FIM: nenhuma linha `TECLADO_EDICAO`, `TECLADO_FOCO` nem `TECLADO_ATALHOS` pode sobrar nele.
 
-    A edição pelo teclado (teclado_ui.py e teclado_ligacao.py) e o foco do teclado (teclado_foco_ui.py, 25.9 T4a) capturam toda exceção em vez de a
-    deixar sair de um slot ou de um filtro de eventos do Qt, e a registram no log de execução. Sem esta conferência um defeito ali passaria em
-    silêncio por "o teste passou". Os testes que PROVOCAM o erro o confirmam e limpam a lista (`.clear()`); o que sobrar reprova o teste.
+    A edição pelo teclado (teclado_ui.py e teclado_ligacao.py), o foco do teclado (teclado_foco_ui.py, 25.9 T4a) e a lista de atalhos com os balões dos botões (atalhos_ui.py,
+    25.9 T4b) capturam toda exceção em vez de a deixar sair de um slot ou de um filtro de eventos do Qt, e a registram no log de execução. Sem esta conferência um defeito ali
+    passaria em silêncio por "o teste passou". Os testes que PROVOCAM o erro o confirmam e limpam a lista (`.clear()`); o que sobrar reprova o teste.
 
     Peça-a ANTES de `abrir_janela` na lista de parâmetros: assim ela monta antes e desmonta depois da janela, e pega também o erro do desmonte."""
     yield runtime_log
-    erros = [linha for linha in runtime_log if "TECLADO_EDICAO" in linha or "TECLADO_FOCO" in linha]
+    erros = [linha for linha in runtime_log if "TECLADO_EDICAO" in linha or "TECLADO_FOCO" in linha or "TECLADO_ATALHOS" in linha]
     assert not erros, "o teclado registrou erro no log de execução:\n" + "\n".join(erros)
 
 
