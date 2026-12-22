@@ -53,7 +53,8 @@ GRUPOS = {
     "teclado": ("teclado_edicao", "teclado_aplicar", "teclado_teclas", "teclado_ligacao", "teclado_novo", "teclado_foco", "atalhos_do_teclado"),
     # T4a: teclado_foco_ui é a parte com widgets do foco do teclado (Enter nos botões, Tab da barra do alto, guias, foco ao abrir e fechar as
     # barras laterais): só o Qt de verdade a exercita, então é da interface, como teclado_ui.
-    "interface": ("app", "ativacao_ui", "command_editor", "main_window", "overlays", "teclado_ui", "teclado_foco_ui", "timeline", "tutorial"),
+    # T4b: atalhos_ui é a parte com widgets da lista de atalhos (o diálogo do F1, o filtro e os balões dos botões): idem.
+    "interface": ("app", "atalhos_ui", "ativacao_ui", "command_editor", "main_window", "overlays", "teclado_ui", "teclado_foco_ui", "timeline", "tutorial"),
 }
 IGNORADOS = frozenset({"__init__"})
 

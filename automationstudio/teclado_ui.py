@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QHBox
                                QSizePolicy, QVBoxLayout)
 
 from . import teclado_aplicar
+from .atalhos_do_teclado import som_ligado
 from .command_editor import programas_conhecidos
 from .core import InputType, _append_runtime_log
 from .teclado_edicao import LinhaInfo, linha_info_de
@@ -561,7 +562,8 @@ class TecladoDaJanela(QObject):
         self._minha_mensagem = ""
 
     def bip(self) -> None:
-        QApplication.beep()
+        if som_ligado(getattr(self._janela, "visual_settings", None)):
+            QApplication.beep()
 
     # ------------------------------------------------------------------------------------------------ a Porta: o resto
     def abrir_barra_lateral(self, linha: int) -> None:

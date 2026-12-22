@@ -9,6 +9,7 @@ from .core import *
 from .input_system import *
 from .project import *
 from .ativacao_ui import ControladorAtivacao
+from .atalhos_ui import atualizar_as_dicas, lista_aberta, ligar_as_dicas, tratar_o_f1
 from .controle_ui import ControladorDeExecucao
 from .teclado_foco_ui import devolver_o_foco, foco_inicial, foco_na_barra, instalar_enter_nos_botoes, preparar_barra_do_alto
 from .teclado_ui import TecladoDaJanela
@@ -363,7 +364,9 @@ class MainWindow(QMainWindow):
             bar=self.toolbar_scroll.horizontalScrollBar()
             bar.setValue(bar.value()-delta)
             event.accept(); return True
-        if event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape and not self._teclado_editando():
+        if tratar_o_f1(self, watched, event):  # 25.9 (T4b): o F1 abre a lista de atalhos de qualquer widget da janela; antes do Esc, que enquanto ela está aberta é dela
+            return True
+        if event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape and not self._teclado_editando() and not lista_aberta(self):
             # ESC funciona mesmo quando o foco está em um widget filho da
             # janela principal (incluindo a barra lateral).
             if getattr(self, '_execution_sidebar', None) is not None and self._execution_sidebar.isVisible():
@@ -471,6 +474,7 @@ class MainWindow(QMainWindow):
         self.btn_stop=toolbar.addAction('■ Parar'); self.btn_stop.triggered.connect(lambda:self.engine.stop()); self.btn_stop.setEnabled(False)
         self.btn_preview_record=toolbar.addAction('▶ Pré-visualizar gravação'); self.btn_preview_record.triggered.connect(self._preview_recording); self.btn_preview_record.setEnabled(False)
         toolbar.addSeparator(); emergency=toolbar.addAction('🛑 Parar tudo'); emergency.triggered.connect(self._on_emergency)
+        self.btn_emergency=emergency  # 25.9 (T4b): o balão do botão mostra a tecla de controle dele (atalhos_ui.ligar_as_dicas)
         # Hierarquia visual da barra (só aparência): Executar em destaque e Parar tudo em vermelho.
         for _action, _prop in ((self.btn_run, 'primary'), (emergency, 'danger')):
             _tool_button = toolbar.widgetForAction(_action)
@@ -485,6 +489,7 @@ class MainWindow(QMainWindow):
         self.btn_tutorial=toolbar.addAction('❔ Tutorial'); self.btn_tutorial.triggered.connect(self._open_tutorial)
         self.btn_toggle_keyboard=toolbar.addAction('⌨ Mostrar teclado'); self.btn_toggle_keyboard.setCheckable(True); self.btn_toggle_keyboard.triggered.connect(self._toggle_keyboard_overlay)
         self.btn_toggle_mouse=toolbar.addAction('🖱 Mostrar mouse'); self.btn_toggle_mouse.setCheckable(True); self.btn_toggle_mouse.triggered.connect(self._toggle_mouse_overlay)
+        ligar_as_dicas(self)  # 25.9 (T4b): o balão de cada botão mostra a tecla que o aciona e acompanha o texto que muda; depois da última ação da barra
 
         scroll=QScrollArea()
         # Faixa superior compacta: a barra horizontal fica imediatamente
@@ -1599,9 +1604,9 @@ class MainWindow(QMainWindow):
         simples, barato (poucas dezenas de atalhos no máximo) e evita
         qualquer atalho "fantasma" esquecido de uma configuração antiga.
         """
-        if not self.hotkey_manager.available:
-            return
-        self.ativacao.registrar()
+        if self.hotkey_manager.available:
+            self.ativacao.registrar()
+        atualizar_as_dicas(self)  # 25.9 (T4b): os balões leem o plano DEPOIS de o registro o refazer; sem o gerenciador também se refazem (os de controle ficam sem tecla)
 
     def _open_settings(self) -> None:
         """Abre Configurações no mesmo painel lateral do editor de comandos."""

@@ -27,10 +27,6 @@ _CACHE: dict = {}
 # Linhas de base dos catracas (ratchets): só podem DIMINUIR. Ao melhorar, baixe o número aqui no mesmo commit.
 BASE_IMPORT_ESTRELA = 27
 BASE_METODOS_SEM_REFERENCIA = 34
-# T4b-2b (25.9): quatro funções puras de atalhos_do_teclado que só a janela vai chamar (atalhos_ui.py, T4b-2c). Esta tolerância é TEMPORÁRIA e nomeada:
-# vale só para elas (qualquer outro código sem referência continua contando) e o teste logo abaixo reprova no dia em que a ligação passar a chamá-las,
-# para a tolerância sair junto com a ligação.
-AGUARDAM_A_LIGACAO_DO_T4B = ("html_da_lista", "dica_do_tutorial", "f1_abre_a_lista", "som_ligado")
 
 
 def _fontes() -> dict[str, str]:
@@ -163,13 +159,7 @@ def test_deteccao_de_metodo_sem_referencia_funciona():
 
 def test_codigo_sem_referencia_nao_aumenta():
     # Muitos destes são ações da interface que ainda não têm botão (exportar/excluir mapa: Ponto 3). Reduzir é bem-vindo.
-    assert len(sc.unreferenced_methods(_fontes(), extra_text=" ".join(AGUARDAM_A_LIGACAO_DO_T4B))) <= BASE_METODOS_SEM_REFERENCIA
-
-
-def test_a_tolerancia_do_t4b_so_vale_enquanto_a_ligacao_nao_chama_as_funcoes():
-    # Se este teste reprova, a ligação (atalhos_ui.py) já chama as quatro: apague AGUARDAM_A_LIGACAO_DO_T4B e este teste, e baixe a tolerância a zero.
-    sem_referencia = {entrada.split()[-1] for entrada in sc.unreferenced_methods(_fontes())}
-    assert set(AGUARDAM_A_LIGACAO_DO_T4B) <= sem_referencia, sorted(set(AGUARDAM_A_LIGACAO_DO_T4B) - sem_referencia)
+    assert len(sc.unreferenced_methods(_fontes())) <= BASE_METODOS_SEM_REFERENCIA
 
 
 # ----------------------------------------------------------------------------------------- scripts e versão

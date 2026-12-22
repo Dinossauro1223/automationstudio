@@ -11,6 +11,7 @@ from .project import *
 from .overlays import *
 from .vision import *
 from .teclado_foco_ui import preparar_guias
+from .atalhos_do_teclado import CHAVE_DO_SOM, som_ligado
 from PySide6.QtWidgets import (
     QAbstractButton, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFrame,
     QGroupBox, QInputDialog, QFileDialog, QLineEdit, QPlainTextEdit, QPushButton,
@@ -1202,6 +1203,10 @@ class AppSettingsDialog(QDialog):
         cf.addRow("Tecla para pausar execução:",self.pause); cf.addRow("Tecla para continuar execução:",self.resume); cf.addRow("Tecla para parar tudo:",self.emergency)
         cf.addRow("Tecla para iniciar/finalizar gravação:",self.record_toggle); cf.addRow("Tecla para cancelar gravação:",self.record_cancel)
         self.undo_ram.setToolTip("Limite aproximado de memória reservado ao histórico de Undo/Redo."); cf.addRow("Memória RAM para Undo/Redo:",self.undo_ram)
+        # 25.9 (T4b): o bip que confirma a edição pelo teclado pode ser desligado. É a ÚLTIMA linha da guia: a ordem de Tab segue a que se vê.
+        self.confirm_sound=QCheckBox("Som de confirmação ao editar pelo teclado")
+        self.confirm_sound.setChecked(som_ligado(main_window.visual_settings))
+        cf.addRow(self.confirm_sound)
         tabs.addTab(ctrl,"Controles")
 
         # Execução: os tempos globais ficam como uma aba própria das configurações.
@@ -1371,7 +1376,8 @@ class AppSettingsDialog(QDialog):
             "virtual_text_dark":self.virtual_text_dark.text().strip() or "#FFC53D",
             "virtual_text_light":self.virtual_text_light.text().strip() or "#FFC53D",
             "virtual_accent":self.virtual_accent.text().strip() or "#FFC53D",
-            "text_char_interval":self.text_interval.value(), "app_stable_ms":self.app_stable.value(), "app_after_open":self.app_after.value(), "app_wait_timeout":self.app_wait_timeout.value(), "app_adaptive_learning":self.app_learning.isChecked()
+            "text_char_interval":self.text_interval.value(), "app_stable_ms":self.app_stable.value(), "app_after_open":self.app_after.value(), "app_wait_timeout":self.app_wait_timeout.value(), "app_adaptive_learning":self.app_learning.isChecked(),
+            CHAVE_DO_SOM:self.confirm_sound.isChecked()
         })
         core.set_runtime_defaults(visual.get("text_char_interval"), visual.get("app_stable_ms"), visual.get("app_after_open"))
         main.visual_settings=visual; main.settings.set_visual_settings(visual); main.engine.configure_readiness(history=visual.get("app_readiness_history", {}), default_timeout=float(visual.get("app_wait_timeout", 0.0) or 0.0), adaptive_learning=bool(visual.get("app_adaptive_learning", True)), save_callback=main._save_readiness_history); main._apply_visual_settings()

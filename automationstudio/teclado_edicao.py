@@ -301,8 +301,9 @@ TECLAS_DO_ESTADO: dict[Estado, tuple[str, ...]] = {
 }
 ROTULOS: dict[str, str] = {"ENTER": "Enter", "SHIFT+ENTER": "Shift+Enter", "F2": "F2", "'": "'", "ESC": "Esc", "LEFT": "←", "RIGHT": "→"}
 
-# O Insert não é do controlador (quem o trata é a ligação, que abre o seletor de tipo: T3b-1), mas a dica da navegação o cita: é a frase que o dono lê.
-DICA_NAVEGANDO = "Enter edita este comando  ·  Insert cria um comando  ·  ' edita a espera antes dele  ·  F2 edita a célula  ·  Shift+Enter abre os detalhes"
+# O Insert e o F1 não são do controlador: o Insert é da ligação (que abre o seletor de tipo: T3b-1) e o F1 é da janela (a lista de atalhos: T4b-1, `atalhos_ui.tratar_o_f1`).
+# A dica da navegação os cita mesmo assim: é a frase que o dono lê, e o F1 vai na frente para quem não sabe nenhuma outra tecla encontrar a lista.
+DICA_NAVEGANDO = "F1 atalhos  ·  Enter edita este comando  ·  Insert cria um comando  ·  ' edita a espera antes dele  ·  F2 edita a célula  ·  Shift+Enter abre os detalhes"
 DICA_SEM_CONTEUDO = "Este comando não tem tecla nem texto para editar aqui  ·  Shift+Enter abre os detalhes na barra lateral"
 DICA_TEXTO_VAZIO = "O texto não pode ficar vazio: escreva algo ou aperte Esc para cancelar"
 DICA_TECLA_DESCONHECIDA = "Essa tecla não pode ser usada num comando: aperte outra"
