@@ -15,7 +15,11 @@ nenhuma quando o gerenciador de teclas globais não existe) e acompanha o texto 
 provas que faltavam para os atalhos que a lista promete (↑ ↓ ← →, Delete, Ctrl+A, Ctrl+C e as teclas de gravar e de cancelar a gravação).
 
 Uma MEDIDA, não uma regra: o que o Qt faz com o texto digitado num editor de célula quando o F1 abre a lista (`test_o_f1_com_o_editor_de_celula_aberto...`). O teste só exige
-que o texto não se perca (ou foi para a célula, ou continua no editor); o que de fato acontece vai para o registro da entrega.
+que o texto não se perca (ou foi para a célula, ou continua no editor); o que de fato acontece vai para o registro da entrega e fica fixado num teste de caracterização à parte
+(`test_medida_o_f1_no_editor_de_celula...`), que só cai se uma versão nova do Qt mudar isso.
+
+Uma diferença da plataforma de teste: quando o diálogo some, o Windows reativa a janela principal sozinho, e a plataforma "offscreen" do Qt não (sem janela ativa, nenhum widget
+tem o foco). Por isso `_fechada` reativa a janela, como o sistema faria; ver o comentário dela.
 
 O que NENHUM teste daqui prova, porque exige o Windows de verdade (está na conferência da rodada, md/ENTREGA_TECLADO_T4B_25_9.md): o som do bip; a aparência da lista nos temas
 claro e escuro e em cada escala de tela; o F1 no teclado físico (portáteis em que o F1 pede a tecla Fn; teclados que mandam outra coisa no F1); o foco com um leitor de tela;
@@ -282,7 +286,16 @@ def _esperar_a_lista(janela):
 
 
 def _fechada(janela) -> bool:
-    return _esperar(lambda: _dialogo(janela) is None, 3.0)
+    """A lista fechou? Se fechou, faz o que o sistema de janelas faz quando um diálogo some: ativa de novo a janela principal. O Windows faz isso sozinho; a plataforma
+    "offscreen" do Qt NÃO: a rodada do Actions de 22/12 mostrou, nos 10 testes que conferem o foco depois de fechar, `janela_ativa=False` e `foco=(nenhum)` (sem janela ativa
+    nenhum widget tem o foco, e `hasFocus()` é falso para todos). Sem esta reativação o teste mediria a plataforma de teste, e não o aplicativo. O que o aplicativo faz continua
+    medido: a reativação só dá o foco ao widget que o APLICATIVO marcou ao fechar a lista (`_devolver_o_foco`), e um widget errado ou nenhum reprova do mesmo jeito. Se o
+    Windows de verdade reativa a janela sem ajuda é uma conferência manual da rodada (md/ENTREGA_TECLADO_T4B_25_9.md)."""
+    fechou = _esperar(lambda: _dialogo(janela) is None, 3.0)
+    if fechou and not janela.isActiveWindow():
+        janela.activateWindow()
+        processar_eventos(80)
+    return fechou
 
 
 def _abrir_pelo_f1(janela):
@@ -483,11 +496,9 @@ def test_o_f1_na_barra_lateral_abre_a_lista_o_esc_a_fecha_sozinho_e_o_foco_volta
     assert _esperar_o_fechamento(janela), "o Esc seguinte devia fechar a barra lateral, como sempre. " + _onde(janela)
 
 
-def test_o_f1_com_o_editor_de_celula_aberto_abre_a_lista_e_trata_o_texto_digitado_como_o_clique_fora(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
-    """A MEDIDA da ficha (T4b-1): o editor de uma célula (aberto pelo F2 ou pelo duplo clique) não é uma edição "do teclado" da lista; o F1 nele abre a lista e o Qt tira o
-    foco do editor como faz com um clique fora (o delegado grava o texto e fecha o editor). O que o teste EXIGE é só que o texto digitado não se perca: ou está na célula, ou
-    continua no editor. O que de fato acontece neste Qt é o que a entrega registra."""
-    janela, _relogio, _bips = _preparar(abrir_janela, legacy_maps, tmp_path, monkeypatch)
+def _f1_no_editor_da_celula(janela):
+    """Abre o editor da célula (1, 1) pelo F2, digita "xyz" nele e aperta o F1 DENTRO do editor. Devolve (a tabela, o editor, o texto da célula de antes, o texto da célula agora,
+    o texto do editor agora, ou None se ele fechou), com a lista já aberta."""
     tabela = _focar(janela, 1, coluna=1)
     original = tabela.item(1, 1).text()
     _apertar(janela, Qt.Key_F2)
@@ -499,14 +510,32 @@ def test_o_f1_com_o_editor_de_celula_aberto_abre_a_lista_e_trata_o_texto_digitad
     _qtest().keyClick(editor, Qt.Key_F1)
     processar_eventos(0)
     _esperar_a_lista(janela)
-    na_celula = tabela.item(1, 1).text()
-    no_editor = editor.text() if _visivel(editor) else None
+    return tabela, editor, original, tabela.item(1, 1).text(), (editor.text() if _visivel(editor) else None)
+
+
+def test_o_f1_com_o_editor_de_celula_aberto_abre_a_lista_e_trata_o_texto_digitado_como_o_clique_fora(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
+    """A MEDIDA da ficha (T4b-1): o editor de uma célula (aberto pelo F2 ou pelo duplo clique) não é uma edição "do teclado" da lista; o F1 nele abre a lista e o Qt tira o
+    foco do editor como faz com um clique fora (o delegado grava o texto e fecha o editor). O que o teste EXIGE é só que o texto digitado não se perca: ou está na célula, ou
+    continua no editor. O que de fato acontece neste Qt é o que a entrega registra."""
+    janela, _relogio, _bips = _preparar(abrir_janela, legacy_maps, tmp_path, monkeypatch)
+    tabela, editor, original, na_celula, no_editor = _f1_no_editor_da_celula(janela)
     assert na_celula.endswith("xyz") or (no_editor is not None and no_editor.endswith("xyz")), (
         f"o texto digitado se perdeu: célula={na_celula!r} (era {original!r}) editor={no_editor!r}. " + _onde(janela))
     _tecla(Qt.Key_Escape)
     assert _fechada(janela), _onde(janela)
     assert _esperar(lambda: tabela.hasFocus() or (_visivel(editor) and editor.hasFocus()), 3.0), (
         "fechada a lista, o foco devia estar na lista de comandos ou no editor que ficou aberto. " + _onde(janela))
+
+
+def test_medida_o_f1_no_editor_de_celula_grava_o_texto_na_celula_e_fecha_o_editor(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
+    """A MEDIDA, fixada (teste de caracterização, T4b-1): o que o Qt faz com o editor de célula quando o F1 abre a lista. O delegado do Qt trata a perda de foco como o clique
+    fora (`commitData` e `closeEditor`): o texto digitado vai para a célula e o editor fecha. É o Qt que decide, não o aplicativo: se uma versão nova do Qt mudar isso, este teste
+    cai com os dois valores na mensagem, e o que se atualiza é o REGISTRO da entrega (md/ENTREGA_TECLADO_T4B_25_9.md), não o aplicativo. O teste de cima, que é a regra, segue
+    exigindo só que o texto digitado não se perca."""
+    janela, _relogio, _bips = _preparar(abrir_janela, legacy_maps, tmp_path, monkeypatch)
+    _tabela, _editor, original, na_celula, no_editor = _f1_no_editor_da_celula(janela)
+    assert na_celula.endswith("xyz") and no_editor is None, (
+        f"A MEDIDA MUDOU: célula={na_celula!r} (era {original!r}), editor={no_editor!r} (None = fechou). Atualize o registro da entrega. " + _onde(janela))
 
 
 def test_a_lista_e_uma_so_e_a_proxima_abertura_traz_as_teclas_que_mudaram(sem_erro_do_teclado, abrir_janela, legacy_maps, tmp_path, monkeypatch):
