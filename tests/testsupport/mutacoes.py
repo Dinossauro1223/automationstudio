@@ -2861,6 +2861,315 @@ def catalogo() -> list[Mutante]:
     add(_m("TAT114", "teclado", "a seção da lista deixa de ser imutável", "T4b: linhas e seções são imutáveis", ATD,
            L("@dataclass(frozen=True)", "class Secao:"), L("@dataclass", "class Secao:")))
 
+    # ---- (T4b) a parte do T4b que usa o Qt (atalhos_ui.py): o F1, a lista, o foco que volta, o Esc que cede, os balões e o bip. Provada sem o Qt de verdade por
+    # tests/unit/test_atalhos_ui_regras.py (os widgets são de mentira e o módulo é chamado como função solta), por tests/static/test_ligacao_atalhos.py (o código-fonte) e por
+    # tests/unit/test_atalhos_provas.py. Os testes de janela (tests/gui/test_atalhos_janela.py) só o Actions roda: o que só eles pegariam NÃO entra aqui.
+    AUI = "automationstudio/atalhos_ui.py"
+    # as constantes: os nomes que os testes de janela e o aplicativo usam, e quais ações da barra ganham a tecla no balão
+    add(_m("TAU01", "teclado", "a janela da lista passa a se chamar só \"Atalhos\"", "T4b-1: a lista se chama \"Atalhos do teclado\"", AUI,
+           'TITULO = "Atalhos do teclado"', 'TITULO = "Atalhos"'))
+    add(_m("TAU02", "teclado", "o nome do objeto do diálogo muda (quem procura a lista por ele não a acha)", "T4b: o diálogo se acha por `dialogoDosAtalhos`", AUI,
+           'NOME_DO_DIALOGO = "dialogoDosAtalhos"', 'NOME_DO_DIALOGO = "dialogoDeAtalhos"'))
+    add(_m("TAU03", "teclado", "o nome do objeto do leitor de texto muda", "T4b: o texto se acha por `textoDosAtalhos`", AUI,
+           'NOME_DO_TEXTO = "textoDosAtalhos"', 'NOME_DO_TEXTO = "textoDeAtalhos"'))
+    add(_m("TAU04", "teclado", "o nome do objeto do botão Fechar muda", "T4b: o botão se acha por `fecharOsAtalhos`", AUI,
+           'NOME_DO_BOTAO = "fecharOsAtalhos"', 'NOME_DO_BOTAO = "fecharAtalhos"'))
+    add(_m("TAU05", "teclado", "as Configurações deixam de mostrar a tecla (Ctrl+,) no balão", "T4b-5: o balão mostra a tecla que de fato aciona o botão", AUI,
+           '_ACOES_DO_QT = ("act_undo", "act_redo", "btn_settings")', '_ACOES_DO_QT = ("act_undo", "act_redo")'))
+    add(_m("TAU06", "teclado", "o Refazer deixa de mostrar a tecla (Ctrl+Y) no balão", "T4b-5: o balão mostra a tecla que de fato aciona o botão", AUI,
+           '_ACOES_DO_QT = ("act_undo", "act_redo", "btn_settings")', '_ACOES_DO_QT = ("act_undo", "btn_settings")'))
+    add(_m("TAU07", "teclado", "o botão de gravar mostra a tecla de cancelar a gravação, e o de cancelar, a de gravar", "T4b-5: o balão de cada botão mostra a tecla DELE", AUI,
+           '(("btn_record", "record_toggle"), ("btn_cancel_record", "record_cancel"),', '(("btn_record", "record_cancel"), ("btn_cancel_record", "record_toggle"),'))
+    add(_m("TAU08", "teclado", "o Parar tudo mostra a tecla de pausar", "T4b-5: o balão de cada botão mostra a tecla DELE", AUI,
+           '("btn_emergency", "emergency"))', '("btn_emergency", "pause"))'))
+    add(_m("TAU09", "teclado", "o nome da ação do Tutorial muda (o aviso do F1 não chega a botão nenhum)", "T4b-6: o balão do Tutorial diz onde está a lista", AUI,
+           '_TUTORIAL = "btn_tutorial"', '_TUTORIAL = "btn_ajuda"'))
+    add(_m("TAU10", "teclado", "o Tutorial sai da lista das ações que ganham balão", "T4b-6: o balão do Tutorial diz onde está a lista", AUI,
+           "_TODAS_AS_ACOES = (*_ACOES_DO_QT, _TUTORIAL, *_CHAVE_DO_CONTROLE)", "_TODAS_AS_ACOES = (*_ACOES_DO_QT, *_CHAVE_DO_CONTROLE)"))
+    add(_m("TAU11", "teclado", "os botões de controle saem da lista das ações que ganham balão", "T4b-5: gravar, cancelar a gravação e Parar tudo mostram a tecla do plano", AUI,
+           "_TODAS_AS_ACOES = (*_ACOES_DO_QT, _TUTORIAL, *_CHAVE_DO_CONTROLE)", "_TODAS_AS_ACOES = (*_ACOES_DO_QT, _TUTORIAL)"))
+    # o que vai para o log e o decorador que segura o que o Qt chama
+    add(_m("TAU12", "teclado", "a linha de erro do log perde o marcador `erro=` (a conferência dos testes de janela não a reconheceria mais)",
+           "T4b: toda exceção vai ao log como `TECLADO_ATALHOS erro=<tipo>: <mensagem> onde=<função>`", AUI,
+           'f"TECLADO_ATALHOS erro={type(erro).__name__}: {erro} onde={onde}"', 'f"TECLADO_ATALHOS falha={type(erro).__name__}: {erro} onde={onde}"'))
+    add(_m("TAU13", "teclado", "a linha de erro do log perde o nome do tipo da exceção", "T4b: o log diz o tipo do erro", AUI,
+           'erro={type(erro).__name__}: {erro} onde={onde}"', 'erro={erro} onde={onde}"'))
+    add(_m("TAU14", "teclado", "a linha de erro do log perde o lugar onde falhou", "T4b: o log diz ONDE falhou", AUI,
+           ' onde={onde}")', '")'))
+    add(_m("TAU15", "teclado", "o marcador do módulo no log muda (a conferência `sem_erro_do_teclado` procura `TECLADO_ATALHOS`)", "T4b: a marca do log é `TECLADO_ATALHOS`", AUI,
+           'f"TECLADO_ATALHOS erro=', 'f"TECLADO_ATALHO erro='))
+    add(_m("TAU16", "teclado", "o decorador só segura o RuntimeError (qualquer outro erro escapa para o Qt)", "T4b: nenhuma exceção sai de um filtro ou slot do Qt", AUI,
+           "            except Exception as erro:  # noqa: BLE001 - um slot ou filtro do Qt que levanta pode derrubar o aplicativo inteiro",
+           "            except RuntimeError as erro:  # noqa: BLE001 - um slot ou filtro do Qt que levanta pode derrubar o aplicativo inteiro"))
+    add(_m("TAU17", "teclado", "a exceção de um filtro ou slot some sem ir para o log", "T4b: o erro é registrado, nunca engolido calado", AUI,
+           L("                _registrar(funcao.__name__, erro)", "                return padrao"), "                return padrao"))
+    add(_m("TAU18", "teclado", "o valor que sai no lugar da exceção deixa de ser o do decorador (sempre None)", "T4b: cada peça devolve o seu valor seguro quando falha (o filtro, False)", AUI,
+           L("                return padrao", "        return embrulho"), L("                return None", "        return embrulho")))
+    add(_m("TAU19", "teclado", "o log diz sempre `embrulho` no lugar do nome da função que falhou", "T4b: o log diz ONDE falhou", AUI,
+           "                _registrar(funcao.__name__, erro)", '                _registrar("embrulho", erro)'))
+    # a pergunta "o widget ainda existe?"
+    add(_m("TAU20", "teclado", "um widget None conta como vivo", "T4b: o pedido adiado confere que o widget ainda existe", AUI,
+           L("    if widget is None:", "        return False"), L("    if widget is None:", "        return True")))
+    add(_m("TAU21", "teclado", "um widget já destruído (RuntimeError ao perguntar o nome) conta como vivo", "T4b: a lista pode fechar (e ser apagada) antes de um pedido adiado rodar", AUI,
+           L("    except RuntimeError:", "        return False"), L("    except RuntimeError:", "        return True")))
+    add(_m("TAU22", "teclado", "o RuntimeError de um widget destruído deixa de ser tratado (escapa)", "T4b: a lista pode fechar (e ser apagada) antes de um pedido adiado rodar", AUI,
+           "    except RuntimeError:", "    except ValueError:"))
+    add(_m("TAU23", "teclado", "a pergunta ao objeto de C++ some (um widget destruído nunca é notado)", "T4b: a lista pode fechar (e ser apagada) antes de um pedido adiado rodar", AUI,
+           "        widget.objectName()", "        pass"))
+    # o tradutor de teclas e o código da tecla
+    add(_m("TAU24", "teclado", "o tradutor de teclas é refeito a cada tecla (ele lê todos os `Key_*` do Qt)", "T4b: um tradutor só para o aplicativo, criado na primeira tecla", AUI,
+           L("    if _TRADUTOR is None:", "        _TRADUTOR = TradutorDeTeclas(Qt)"), L("    if True:", "        _TRADUTOR = TradutorDeTeclas(Qt)")))
+    add(_m("TAU25", "teclado", "o tradutor é criado com o módulo errado do Qt (as teclas não são achadas)", "T4b: o tradutor lê os `Key_*` do `Qt`", AUI,
+           "_TRADUTOR = TradutorDeTeclas(Qt)", "_TRADUTOR = TradutorDeTeclas(QEvent)"))
+    add(_m("TAU26", "teclado", "o código da tecla é lido com int() direto (um enum do PySide6 novo que não é inteiro estoura)", "T4b: o código da tecla como número, qualquer que seja a forma do enum", AUI,
+           '    return int(getattr(valor, "value", valor))', "    return int(valor)"))
+    add(_m("TAU27", "teclado", "o código da tecla é lido só por `.value` (um número simples estoura)", "T4b: o código da tecla como número, qualquer que seja a forma do enum", AUI,
+           '    return int(getattr(valor, "value", valor))', "    return int(valor.value)"))
+    # as teclas de controle de hoje
+    add(_m("TAU28", "teclado", "com o gerenciador de teclas globais disponível a lista diz que não há teclas globais (e sem ele, lê o plano)", "T4b-3: só quem registrou a tecla a promete", AUI,
+           "    if not janela.hotkey_manager.available:", "    if janela.hotkey_manager.available:"))
+    add(_m("TAU29", "teclado", "sem o gerenciador as teclas globais viram um dicionário vazio (e a lista, uma seção vazia, no lugar do aviso)", "T4b-3: sem o gerenciador nenhuma tecla de controle é prometida e a lista diz isso", AUI,
+           L("    if not janela.hotkey_manager.available:", "        return None"), L("    if not janela.hotkey_manager.available:", "        return {}")))
+    add(_m("TAU30", "teclado", "o plano de ativação é lido mesmo sem o gerenciador de teclas globais", "T4b-3: sem o gerenciador o plano nem é lido", AUI,
+           L("    if not janela.hotkey_manager.available:", "        return None", "    return teclas_de_controle("), "    return teclas_de_controle("))
+    add(_m("TAU31", "teclado", "as teclas de controle ignoram o plano (a lista e os balões mostram só as de fábrica de um plano vazio)", "T4b-3: a lista traz as teclas que o plano registrou HOJE", AUI,
+           "    return teclas_de_controle(janela.ativacao.plano().registros)", "    return teclas_de_controle([])"))
+    # a pergunta que o Esc do aplicativo faz
+    add(_m("TAU32", "teclado", "se a pergunta da lista aberta falha, ela responde que a lista está aberta (o Esc cederia para sempre)", "T4b: o erro vale como lista fechada", AUI,
+           L("@_seguro(False)", "def lista_aberta(janela) -> bool:"), L("@_seguro(True)", "def lista_aberta(janela) -> bool:")))
+    add(_m("TAU33", "teclado", "a lista escondida (já fechando, ainda não apagada) conta como aberta", "T4b: o Esc só cede enquanto a lista está VISÍVEL", AUI,
+           "    return _vivo(dialogo) and bool(dialogo.isVisible())", "    return _vivo(dialogo)"))
+    add(_m("TAU34", "teclado", "sem lista nenhuma a pergunta erra (None não tem `isVisible`) e o erro vai para o log", "T4b: sem lista a resposta é não, e sem barulho no log", AUI,
+           "    return _vivo(dialogo) and bool(dialogo.isVisible())", "    return bool(dialogo.isVisible())"))
+    add(_m("TAU35", "teclado", "a pergunta olha outro atributo da janela (nunca acha a lista)", "T4b: a janela guarda a lista em `_dialogo_dos_atalhos`", AUI,
+           L('    dialogo = getattr(janela, "_dialogo_dos_atalhos", None)', "    return _vivo(dialogo)"), L('    dialogo = getattr(janela, "_dialogo_atalhos", None)', "    return _vivo(dialogo)")))
+    # o F1 no filtro de eventos
+    add(_m("TAU36", "teclado", "um erro no tratamento do F1 consome a tecla (devolve True no lugar de False)", "T4b: se a lista não abriu, o F1 não é consumido", AUI,
+           L("@_seguro(False)", "def tratar_o_f1(janela, objeto, evento) -> bool:"), L("@_seguro(True)", "def tratar_o_f1(janela, objeto, evento) -> bool:")))
+    add(_m("TAU37", "teclado", "o F1 é tratado na SOLTURA da tecla, e não no aperto", "T4b-1: a lista abre no aperto do F1", AUI,
+           "    if evento.type() != QEvent.KeyPress or not isinstance(objeto, QWidget):", "    if evento.type() != QEvent.KeyRelease or not isinstance(objeto, QWidget):"))
+    add(_m("TAU38", "teclado", "qualquer objeto (não só um widget) entra na regra do F1", "T4b-1: o filtro só olha o que é widget", AUI,
+           "    if evento.type() != QEvent.KeyPress or not isinstance(objeto, QWidget):", "    if evento.type() != QEvent.KeyPress:"))
+    add(_m("TAU39", "teclado", "todo evento (não só o aperto de tecla) é traduzido como se fosse uma tecla", "T4b-1: o que não é o aperto de uma tecla passa adiante sem tradução", AUI,
+           "    if evento.type() != QEvent.KeyPress or not isinstance(objeto, QWidget):", "    if not isinstance(objeto, QWidget):"))
+    add(_m("TAU40", "teclado", "Win+F1 (a tecla do Windows) abre a lista", "T4b-1: só o F1 sozinho abre a lista", AUI,
+           L("    if evento.modifiers() & Qt.MetaModifier:   # a tradução não conhece o Meta (a tecla do Windows): Win+F1 não é o F1", "        return False", "    tecla = _tradutor().traduzir(evento)"),
+           "    tecla = _tradutor().traduzir(evento)"))
+    add(_m("TAU41", "teclado", "a guarda do Win+F1 olha o Ctrl no lugar da tecla do Windows", "T4b-1: só o F1 sozinho abre a lista", AUI,
+           "    if evento.modifiers() & Qt.MetaModifier:   # a tradução", "    if evento.modifiers() & Qt.ControlModifier:   # a tradução"))
+    add(_m("TAU42", "teclado", "a repetição da tecla segurada nunca é avisada à regra (o F1 segurado abre a lista de novo)", "T4b-1: segurar o F1 abre a lista uma vez só", AUI,
+           "f1_abre_a_lista(tecla, evento.isAutoRepeat(), objeto.window() is janela, janela._teclado_editando())", "f1_abre_a_lista(tecla, False, objeto.window() is janela, janela._teclado_editando())"))
+    add(_m("TAU43", "teclado", "o F1 abre a lista de qualquer janela do aplicativo (os diálogos também)", "T4b-1: só um widget da janela principal abre a lista", AUI,
+           "f1_abre_a_lista(tecla, evento.isAutoRepeat(), objeto.window() is janela, janela._teclado_editando())", "f1_abre_a_lista(tecla, evento.isAutoRepeat(), True, janela._teclado_editando())"))
+    add(_m("TAU44", "teclado", "só a própria janela principal (e não os widgets dentro dela) abre a lista", "T4b-1: o F1 abre a lista de qualquer widget da janela principal", AUI,
+           "objeto.window() is janela, janela._teclado_editando())", "objeto is janela, janela._teclado_editando())"))
+    add(_m("TAU45", "teclado", "o F1 abre a lista no meio de uma edição pelo teclado", "T4b-1: dentro de uma edição pelo teclado o F1 é uma tecla como as outras", AUI,
+           "objeto.window() is janela, janela._teclado_editando())", "objeto.window() is janela, False)"))
+    add(_m("TAU46", "teclado", "o F1 é consumido mesmo quando a lista não abriu", "T4b-1: se a lista não abriu, o F1 não é consumido", AUI,
+           "    return abrir_a_lista(janela) is not None", "    return True"))
+    add(_m("TAU47", "teclado", "o F1 só é consumido quando a lista FALHOU em abrir", "T4b-1: o F1 que abre a lista é consumido", AUI,
+           "    return abrir_a_lista(janela) is not None", "    return abrir_a_lista(janela) is None"))
+    add(_m("TAU48", "teclado", "qualquer tecla de qualquer widget da janela abre a lista (a regra do F1 deixa de ser consultada)", "T4b-1: só o F1 abre a lista", AUI,
+           "    if not f1_abre_a_lista(tecla, evento.isAutoRepeat(), objeto.window() is janela, janela._teclado_editando()):", "    if False:"))
+    add(_m("TAU49", "teclado", "a tecla traduzida some (a regra do F1 nunca recebe uma tecla)", "T4b-1: o F1 abre a lista", AUI,
+           "    tecla = _tradutor().traduzir(evento)\n    if not f1_abre_a_lista", "    tecla = None\n    if not f1_abre_a_lista"))
+    # abrir a lista
+    add(_m("TAU50", "teclado", "um erro ao abrir a lista devolve False no lugar de None (o F1 seria consumido sem a lista ter aberto)", "T4b-1: abrir_a_lista devolve None se não abriu", AUI,
+           L("@_seguro(None)", "def abrir_a_lista(janela):"), L("@_seguro(False)", "def abrir_a_lista(janela):")))
+    add(_m("TAU51", "teclado", "a lista escondida (já fechando) é reaproveitada no lugar de abrir outra", "T4b-1: só a lista VISÍVEL é reaproveitada", AUI,
+           "    if _vivo(existente) and existente.isVisible():", "    if _vivo(existente):"))
+    add(_m("TAU52", "teclado", "com a lista aberta, o F1 não a traz para a frente", "T4b-1: com a lista aberta o F1 só a traz para a frente", AUI,
+           "        existente.raise_()\n", "        pass\n"))
+    add(_m("TAU53", "teclado", "com a lista aberta, o F1 não a ativa", "T4b-1: com a lista aberta o F1 só a traz para a frente", AUI,
+           "        existente.activateWindow()\n", "        pass\n"))
+    add(_m("TAU54", "teclado", "com a lista aberta, o F1 abre outra por cima (o reaproveitamento não devolve a existente)", "T4b-1: a lista é uma só", AUI,
+           L("        existente.activateWindow()", "        return existente"), "        existente.activateWindow()"))
+    add(_m("TAU55", "teclado", "o foco de antes da lista não é guardado (ele nunca volta a quem o tinha)", "T4b-1: o foco volta a quem o tinha", AUI,
+           "    anterior = QApplication.focusWidget()", "    anterior = None"))
+    add(_m("TAU56", "teclado", "a lista é montada sem as teclas de controle de hoje", "T4b-3: cada abertura monta o texto de novo, com as teclas de hoje", AUI,
+           "html_da_lista(secoes(teclas_globais(janela)))", "html_da_lista(secoes(None))"))
+    add(_m("TAU57", "teclado", "a janela não guarda a lista (não há como saber que ela está aberta, e o F1 abre outra)", "T4b-1: a janela guarda a lista aberta", AUI,
+           "    janela._dialogo_dos_atalhos = dialogo\n", ""))
+    add(_m("TAU58", "teclado", "o fechamento da lista não é ligado (o foco não volta e o diálogo não é descartado)", "T4b-1: ao fechar a lista o foco volta e o diálogo é descartado", AUI,
+           "    dialogo.finished.connect(lambda *_: _ao_fechar(janela, dialogo, anterior))\n", ""))
+    add(_m("TAU59", "teclado", "a lista abre com exec() (um laço de eventos aninhado dentro do filtro do F1)", "T4b: nada aqui abre um laço aninhado (o F1 chega por dentro de um filtro)", AUI,
+           "    dialogo.open()", "    dialogo.exec()"))
+    add(_m("TAU60", "teclado", "a lista abre com show() (não é modal para a janela principal)", "T4b-1: a lista é modal só para a janela principal (open)", AUI,
+           "    dialogo.open()", "    dialogo.show()"))
+    add(_m("TAU61", "teclado", "abrir a lista não devolve o diálogo (None): o F1 nunca é consumido", "T4b-1: abrir_a_lista devolve o diálogo que abriu", AUI,
+           L("    dialogo.open()", "    return dialogo"), L("    dialogo.open()", "    return None")))
+    add(_m("TAU62", "teclado", "a lista nasce sem pai (não é filha da janela principal)", "T4b-1: a lista é filha da janela principal", AUI,
+           "DialogoDosAtalhos(janela, html_da_lista(", "DialogoDosAtalhos(None, html_da_lista("))
+    add(_m("TAU63", "teclado", "o fechamento recebe nenhum widget de antes (em vez do que tinha o foco)", "T4b-1: o foco volta a quem o tinha", AUI,
+           "_ao_fechar(janela, dialogo, anterior))", "_ao_fechar(janela, dialogo, None))"))
+    # devolver o foco
+    add(_m("TAU64", "teclado", "um widget destruído (ou None) conta como apto a receber o foco", "T4b-1: só o widget que ainda existe recebe o foco de volta", AUI,
+           "    return _vivo(widget) and bool(widget.isVisible()) and bool(widget.isEnabled())", "    return bool(widget.isVisible()) and bool(widget.isEnabled())"))
+    add(_m("TAU65", "teclado", "um widget escondido conta como apto a receber o foco", "T4b-1: o widget escondido não recebe o foco de volta", AUI,
+           "    return _vivo(widget) and bool(widget.isVisible()) and bool(widget.isEnabled())", "    return _vivo(widget) and bool(widget.isEnabled())"))
+    add(_m("TAU66", "teclado", "um widget desabilitado conta como apto a receber o foco", "T4b-1: o widget desabilitado não recebe o foco de volta", AUI,
+           "    return _vivo(widget) and bool(widget.isVisible()) and bool(widget.isEnabled())", "    return _vivo(widget) and bool(widget.isVisible())"))
+    add(_m("TAU67", "teclado", "basta estar visível OU habilitado para receber o foco", "T4b-1: o widget precisa estar visível E habilitado", AUI,
+           "bool(widget.isVisible()) and bool(widget.isEnabled())", "bool(widget.isVisible()) or bool(widget.isEnabled())"))
+    add(_m("TAU68", "teclado", "sem o widget de antes o foco não volta a ninguém (a lista de comandos deixa de ser o destino)", "T4b-1: sem o widget de antes o foco vai para a lista de comandos", AUI,
+           "    alvo = anterior if _aceita_foco(anterior) else janela.command_table.table", "    alvo = anterior"))
+    add(_m("TAU69", "teclado", "o destino de reserva é o painel da lista de comandos, e não a tabela", "T4b-1: o destino de reserva é a tabela de comandos", AUI,
+           "else janela.command_table.table", "else janela.command_table"))
+    add(_m("TAU70", "teclado", "o foco volta sempre à tabela, mesmo quando estava num botão da barra ou num campo da barra lateral", "T4b-1: o foco volta a quem o tinha", AUI,
+           "    alvo = anterior if _aceita_foco(anterior) else janela.command_table.table", "    alvo = janela.command_table.table"))
+    add(_m("TAU71", "teclado", "o foco é dado a um alvo escondido ou desabilitado (a conferência some)", "T4b-1: o foco só volta a um widget apto", AUI,
+           "    if _aceita_foco(alvo):\n        alvo.setFocus(Qt.OtherFocusReason)", "    if alvo is not None:\n        alvo.setFocus(Qt.OtherFocusReason)"))
+    add(_m("TAU72", "teclado", "o foco volta com a razão do Tab (e o botão mostra o aro de foco como se a pessoa tivesse apertado Tab)", "T4b-1: o foco volta com a razão `OtherFocusReason`", AUI,
+           "alvo.setFocus(Qt.OtherFocusReason)", "alvo.setFocus(Qt.TabFocusReason)"))
+    # o que acontece quando a lista fecha
+    add(_m("TAU73", "teclado", "um erro ao fechar a lista escapa para o Qt (o fechamento perde o decorador)", "T4b: nenhuma exceção sai de um sinal do Qt", AUI,
+           L("@_seguro(None)", "def _ao_fechar(janela, dialogo, anterior) -> None:"), "def _ao_fechar(janela, dialogo, anterior) -> None:"))
+    add(_m("TAU74", "teclado", "uma lista velha que fecha apaga a referência à lista nova", "T4b-1: o fechamento de uma lista velha não apaga a referência à nova", AUI,
+           '        if getattr(janela, "_dialogo_dos_atalhos", None) is dialogo:', "        if True:"))
+    add(_m("TAU75", "teclado", "a lista que fecha só apaga a referência se NÃO for a dela", "T4b-1: o fechamento apaga a referência à própria lista", AUI,
+           'getattr(janela, "_dialogo_dos_atalhos", None) is dialogo:', 'getattr(janela, "_dialogo_dos_atalhos", None) is not dialogo:'))
+    add(_m("TAU76", "teclado", "a referência à lista fechada fica na janela", "T4b-1: a janela esquece a lista fechada", AUI,
+           "            janela._dialogo_dos_atalhos = None\n", "            pass\n"))
+    add(_m("TAU77", "teclado", "fechar a lista não devolve o foco", "T4b-1: ao fechar a lista o foco volta a quem o tinha", AUI,
+           "        _devolver_o_foco(janela, anterior)\n", "        pass\n"))
+    add(_m("TAU78", "teclado", "o diálogo fechado não é descartado (fica pendurado na janela)", "T4b-1: o diálogo fechado é descartado", AUI,
+           L("    finally:", "        dialogo.deleteLater()"), L("    finally:", "        pass")))
+    add(_m("TAU79", "teclado", "se devolver o foco falha, o diálogo não é descartado (o descarte sai do `finally`)", "T4b-1: o diálogo é descartado mesmo se devolver o foco falhar", AUI,
+           L("        _devolver_o_foco(janela, anterior)", "    finally:", "        dialogo.deleteLater()"), L("        _devolver_o_foco(janela, anterior)", "        dialogo.deleteLater()", "    finally:", "        pass")))
+    # as teclas que fecham a lista
+    add(_m("TAU80", "teclado", "um erro ao decidir se a tecla fecha a lista fecha a lista", "T4b: o erro vale como não fechar", AUI,
+           L("@_seguro(False)", "def _fecha_a_lista_com(evento) -> bool:"), L("@_seguro(True)", "def _fecha_a_lista_com(evento) -> bool:")))
+    add(_m("TAU81", "teclado", "Win+Enter e Win+F1 fecham a lista", "T4b-1: só o Enter e o F1 sozinhos fecham a lista", AUI,
+           L("    if evento.modifiers() & Qt.MetaModifier:", "        return False", "    if _codigo(evento.key()) in"), "    if _codigo(evento.key()) in"))
+    add(_m("TAU82", "teclado", "o Enter do teclado numérico não fecha a lista", "T4b-1: o Enter (o da letra e o do teclado numérico) fecha a lista", AUI,
+           "in (_codigo(Qt.Key_Return), _codigo(Qt.Key_Enter)):", "in (_codigo(Qt.Key_Return),):"))
+    add(_m("TAU83", "teclado", "o Enter da letra (Return) não fecha a lista", "T4b-1: o Enter (o da letra e o do teclado numérico) fecha a lista", AUI,
+           "in (_codigo(Qt.Key_Return), _codigo(Qt.Key_Enter)):", "in (_codigo(Qt.Key_Enter),):"))
+    add(_m("TAU84", "teclado", "Ctrl+Enter fecha a lista", "T4b-1: o Enter só fecha a lista sozinho", AUI,
+           "(Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)", "(Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)"))
+    add(_m("TAU85", "teclado", "Shift+Enter fecha a lista", "T4b-1: o Enter só fecha a lista sozinho", AUI,
+           "(Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)", "(Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)"))
+    add(_m("TAU86", "teclado", "Alt+Enter fecha a lista", "T4b-1: o Enter só fecha a lista sozinho", AUI,
+           "(Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)", "(Qt.ControlModifier | Qt.ShiftModifier | Qt.MetaModifier)"))
+    add(_m("TAU87", "teclado", "o bit do teclado numérico passa a contar como modificador (o Enter do numérico não fecha mais)", "T4b-1: o Enter do teclado numérico fecha a lista", AUI,
+           "(Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)", "(Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier | Qt.KeypadModifier)"))
+    add(_m("TAU88", "teclado", "o Enter fecha a lista só COM modificador (a conta do modificador sai sem o `not`)", "T4b-1: o Enter só fecha a lista sozinho", AUI,
+           "        return not evento.modifiers() & (", "        return evento.modifiers() & ("))
+    add(_m("TAU89", "teclado", "o F1 não fecha a lista (a regra pura recebe `da_janela` falso)", "T4b-1: o F1 abre e fecha a lista", AUI,
+           "return f1_abre_a_lista(_tradutor().traduzir(evento), evento.isAutoRepeat(), True, False)", "return f1_abre_a_lista(_tradutor().traduzir(evento), evento.isAutoRepeat(), False, False)"))
+    add(_m("TAU90", "teclado", "a repetição do F1 segurado fecha a lista logo depois de abri-la", "T4b-1: a repetição do F1 segurado não fecha a lista", AUI,
+           "return f1_abre_a_lista(_tradutor().traduzir(evento), evento.isAutoRepeat(), True, False)", "return f1_abre_a_lista(_tradutor().traduzir(evento), False, True, False)"))
+    add(_m("TAU91", "teclado", "o F1 não fecha a lista porque a regra acha que há uma edição em curso", "T4b-1: o F1 abre e fecha a lista", AUI,
+           "return f1_abre_a_lista(_tradutor().traduzir(evento), evento.isAutoRepeat(), True, False)", "return f1_abre_a_lista(_tradutor().traduzir(evento), evento.isAutoRepeat(), True, True)"))
+    # o diálogo
+    add(_m("TAU92", "teclado", "o diálogo nasce sem pai", "T4b-1: a lista é filha da janela principal", AUI,
+           "        super().__init__(janela)\n", "        super().__init__()\n"))
+    add(_m("TAU93", "teclado", "o diálogo perde o nome de objeto", "T4b: o diálogo se acha por `dialogoDosAtalhos`", AUI,
+           "        self.setObjectName(NOME_DO_DIALOGO)\n", ""))
+    add(_m("TAU94", "teclado", "o diálogo perde o título", "T4b-1: a lista se chama \"Atalhos do teclado\"", AUI,
+           "        self.setWindowTitle(TITULO)\n", ""))
+    add(_m("TAU95", "teclado", "o diálogo volta a ter o botão \"?\" na barra de título", "T4b-1: sem o botão de ajuda de contexto na barra de título", AUI,
+           "        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)\n", ""))
+    add(_m("TAU96", "teclado", "o leitor de texto perde o nome de objeto", "T4b: o texto se acha por `textoDosAtalhos`", AUI,
+           "        self.texto.setObjectName(NOME_DO_TEXTO)\n", ""))
+    add(_m("TAU97", "teclado", "o leitor de texto volta a abrir os links (a lista não tem links)", "T4b-1: o leitor não abre nada", AUI,
+           "        self.texto.setOpenLinks(False)\n", ""))
+    add(_m("TAU98", "teclado", "a lista aparece como texto simples (mostra o HTML como código)", "T4b-1: a lista é um HTML", AUI,
+           "        self.texto.setHtml(conteudo)", "        self.texto.setPlainText(conteudo)"))
+    add(_m("TAU99", "teclado", "o botão se chama OK no lugar de Fechar", "T4b-1: o botão se chama Fechar", AUI,
+           'QPushButton("Fechar", self)', 'QPushButton("OK", self)'))
+    add(_m("TAU100", "teclado", "o botão Fechar perde o nome de objeto", "T4b: o botão se acha por `fecharOsAtalhos`", AUI,
+           "        self.fechar.setObjectName(NOME_DO_BOTAO)\n", ""))
+    add(_m("TAU101", "teclado", "o botão Fechar deixa de ser o padrão do diálogo", "T4b-1: o Enter no botão fecha a lista", AUI,
+           "        self.fechar.setDefault(True)\n", ""))
+    add(_m("TAU102", "teclado", "o botão Fechar não fecha nada", "T4b-1: o botão Fechar fecha a lista", AUI,
+           "        self.fechar.clicked.connect(self.accept)\n", ""))
+    add(_m("TAU103", "teclado", "o filtro de teclas do leitor de texto não é instalado (o Enter com texto selecionado não fecha a lista)", "T4b-1: o Enter fecha a lista mesmo com texto selecionado", AUI,
+           "        self.texto.installEventFilter(self)", "        pass"))
+    add(_m("TAU104", "teclado", "o foco inicial da lista não vai para o texto", "T4b-1: a lista abre com o foco no texto (as setas rolam)", AUI,
+           "        self.texto.setFocus()\n", ""))
+    add(_m("TAU105", "teclado", "o filtro de teclas do diálogo age no aperto e na soltura trocados (fecha na soltura)", "T4b-1: a lista fecha no aperto da tecla", AUI,
+           "and evento.type() == QEvent.KeyPress and _fecha_a_lista_com(evento):", "and evento.type() == QEvent.KeyRelease and _fecha_a_lista_com(evento):"))
+    add(_m("TAU106", "teclado", "o filtro de teclas do diálogo consome a tecla sem fechar a lista", "T4b-1: o Enter com texto selecionado fecha a lista", AUI,
+           L("            self.accept()", "            return True", "        return super().eventFilter(objeto, evento)"), L("            return True", "        return super().eventFilter(objeto, evento)")))
+    add(_m("TAU107", "teclado", "o filtro de teclas do diálogo fecha a lista mas deixa a tecla seguir adiante", "T4b-1: a tecla que fecha a lista é consumida", AUI,
+           L("            self.accept()", "            return True", "        return super().eventFilter(objeto, evento)"), L("            self.accept()", "            return False", "        return super().eventFilter(objeto, evento)")))
+    add(_m("TAU108", "teclado", "o filtro de teclas do diálogo não segura os erros (o erro escapa para o Qt)", "T4b: nenhuma exceção sai de um filtro do Qt", AUI,
+           L("    @_seguro(False)", "    def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 - nome do Qt"), "    def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 - nome do Qt"))
+    add(_m("TAU109", "teclado", "um erro no filtro de teclas do diálogo consome a tecla", "T4b: o erro vale como não consumir", AUI,
+           L("    @_seguro(False)", "    def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 - nome do Qt"), L("    @_seguro(True)", "    def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 - nome do Qt")))
+    add(_m("TAU110", "teclado", "a tecla que fecha a lista não é marcada como aceita", "T4b-1: a tecla que fecha a lista é aceita", AUI,
+           "            evento.accept()\n", ""))
+    add(_m("TAU111", "teclado", "a tecla que deveria fechar a lista só é aceita (a lista não fecha)", "T4b-1: o F1, o Enter e o botão fecham a lista", AUI,
+           L("            evento.accept()", "            self.accept()", "            return"), L("            evento.accept()", "            return")))
+    add(_m("TAU112", "teclado", "as outras teclas não chegam ao QDialog (o Esc deixa de fechar a lista)", "T4b-1: o Esc fecha a lista (é do QDialog)", AUI,
+           "        super().keyPressEvent(evento)", "        pass"))
+    add(_m("TAU113", "teclado", "o diálogo não segura os erros do aperto de tecla", "T4b: nenhuma exceção sai de um evento do Qt", AUI,
+           L("    @_seguro(None)", "    def keyPressEvent(self, evento) -> None:  # noqa: N802 - nome do Qt"), "    def keyPressEvent(self, evento) -> None:  # noqa: N802 - nome do Qt"))
+    add(_m("TAU114", "teclado", "a decisão de fechar a lista vale ao contrário no aperto de tecla do diálogo", "T4b-1: o F1, o Enter e o botão fecham a lista", AUI,
+           "        if _fecha_a_lista_com(evento):\n            evento.accept()", "        if not _fecha_a_lista_com(evento):\n            evento.accept()"))
+    # o balão de cada botão
+    add(_m("TAU115", "teclado", "a tecla do Qt é lida no formato nativo (no Mac, símbolos no lugar de `Ctrl+Z`)", "T4b-5: o balão mostra a tecla em texto portátil (`Ctrl+Z`)", AUI,
+           "toString(QKeySequence.PortableText)", "toString(QKeySequence.NativeText)"))
+    add(_m("TAU116", "teclado", "as ações do Qt mostram o balão como se fossem de controle (a tecla vem do plano, que não as tem)", "T4b-5: desfazer, refazer e configurações mostram a tecla do Qt", AUI,
+           "    if nome in _ACOES_DO_QT:", "    if nome not in _ACOES_DO_QT:"))
+    add(_m("TAU117", "teclado", "o Tutorial ganha o balão de um botão comum, sem o aviso do F1", "T4b-6: o balão do Tutorial diz onde está a lista", AUI,
+           "        return dica_do_tutorial(texto)", "        return dica_do_botao(texto, None)"))
+    add(_m("TAU118", "teclado", "sem o gerenciador (teclas None) o balão de controle erra em vez de sair sem tecla", "T4b-5: sem o gerenciador o botão de controle fica sem tecla no balão", AUI,
+           "(globais or {}).get(_CHAVE_DO_CONTROLE[nome])", "globais.get(_CHAVE_DO_CONTROLE[nome])"))
+    add(_m("TAU119", "teclado", "o balão de controle procura a tecla pelo nome da ação, e não pela chave de controle (nenhum botão acha a dele)", "T4b-5: gravar, cancelar a gravação e Parar tudo mostram a tecla do plano", AUI,
+           "(globais or {}).get(_CHAVE_DO_CONTROLE[nome])", "(globais or {}).get(nome)"))
+    add(_m("TAU120", "teclado", "o balão parte do balão de antes, e não do texto da ação (a tecla se acumula a cada refresco)", "T4b-5: o balão é o texto da ação mais a tecla, sempre o mesmo", AUI,
+           "    texto = acao.text()", "    texto = acao.toolTip()"))
+    # os balões de TODOS os botões, e a leitura do plano
+    add(_m("TAU121", "teclado", "um erro ao ler o plano de ativação escapa (nenhum balão é refeito)", "T4b-5: o erro ao ler o plano só deixa os botões de controle sem tecla", AUI,
+           "    except Exception as erro:  # noqa: BLE001 - os balões são um acabamento", "    except KeyError as erro:  # noqa: BLE001 - os balões são um acabamento"))
+    add(_m("TAU122", "teclado", "o erro ao ler o plano de ativação não vai para o log", "T4b: o erro vai ao log", AUI,
+           '        _registrar("teclas_globais", erro)\n', "        pass\n"))
+    add(_m("TAU123", "teclado", "uma ação que a janela não tem não é pulada (vira erro no log)", "T4b-5: a ação que a janela não tem é pulada sem barulho", AUI,
+           L("    if acao is None:", "        return", "    try:"), "    try:"))
+    add(_m("TAU124", "teclado", "uma ação que a janela não tem estoura fora do try (as outras ficam sem balão)", "T4b-5: a ação que falta não impede as outras", AUI,
+           "    acao = getattr(janela, nome, None)\n    if acao is None:", "    acao = getattr(janela, nome)\n    if acao is None:"))
+    add(_m("TAU125", "teclado", "o balão é regravado mesmo quando não mudou (cada `setToolTip` emite `changed`, que refaz o balão)", "T4b-5: o balão só é mexido quando muda", AUI,
+           L("        if acao.toolTip() != desejada:", "            acao.setToolTip(desejada)"), L("        if True:", "            acao.setToolTip(desejada)")))
+    add(_m("TAU126", "teclado", "o balão só é gravado quando JÁ é o desejado (a comparação sai invertida)", "T4b-5: o balão novo é gravado", AUI,
+           "        if acao.toolTip() != desejada:", "        if acao.toolTip() == desejada:"))
+    add(_m("TAU127", "teclado", "o erro de uma ação escapa e as outras ficam sem balão (só o RuntimeError é segurado)", "T4b-5: uma ação que falha não impede as outras", AUI,
+           L("    except Exception as erro:  # noqa: BLE001", '        _registrar(f"_aplicar:{nome}", erro)'), L("    except RuntimeError as erro:  # noqa: BLE001", '        _registrar(f"_aplicar:{nome}", erro)')))
+    add(_m("TAU128", "teclado", "o erro de uma ação não vai para o log", "T4b: o erro vai ao log", AUI,
+           '        _registrar(f"_aplicar:{nome}", erro)\n', "        pass\n"))
+    add(_m("TAU129", "teclado", "um erro ao refazer os balões escapa para quem chamou (a montagem da janela)", "T4b: nenhuma exceção sai dos balões", AUI,
+           L("@_seguro(None)", "def atualizar_as_dicas(janela) -> None:"), "def atualizar_as_dicas(janela) -> None:"))
+    add(_m("TAU130", "teclado", "só as ações do Qt são refeitas (os botões de controle e o Tutorial ficam como estão)", "T4b-5: todo botão da barra do alto ganha o balão certo", AUI,
+           L("    globais = _globais(janela)", "    for nome in _TODAS_AS_ACOES:", "        _aplicar(janela, nome, globais)"), L("    globais = _globais(janela)", "    for nome in _ACOES_DO_QT:", "        _aplicar(janela, nome, globais)")))
+    add(_m("TAU131", "teclado", "o plano é lido de novo para cada ação (monta o plano seis vezes por refresco)", "T4b-5: o plano é lido UMA vez por refresco", AUI,
+           L("    globais = _globais(janela)", "    for nome in _TODAS_AS_ACOES:", "        _aplicar(janela, nome, globais)"), L("    for nome in _TODAS_AS_ACOES:", "        _aplicar(janela, nome, _globais(janela))")))
+    add(_m("TAU132", "teclado", "os balões de controle nunca recebem as teclas (o refresco passa `None`)", "T4b-5: gravar, cancelar a gravação e Parar tudo mostram a tecla do plano", AUI,
+           L("    for nome in _TODAS_AS_ACOES:", "        _aplicar(janela, nome, globais)"), L("    for nome in _TODAS_AS_ACOES:", "        _aplicar(janela, nome, None)")))
+    # os balões acompanham o texto que muda
+    add(_m("TAU133", "teclado", "quando o texto de um botão muda, o refresco lê o plano para QUALQUER botão (o desfazer, que muda a cada edição, monta o plano)", "T4b-5: o plano só é lido para o botão de controle", AUI,
+           "_globais(janela) if nome in _CHAVE_DO_CONTROLE else None)", "_globais(janela))"))
+    add(_m("TAU134", "teclado", "quando o texto do botão de controle muda (gravar alterna), o balão perde a tecla", "T4b-5: o balão de controle acompanha o texto e mantém a tecla", AUI,
+           "_globais(janela) if nome in _CHAVE_DO_CONTROLE else None)", "None)"))
+    add(_m("TAU135", "teclado", "o plano é lido só para os botões que NÃO são de controle", "T4b-5: o plano só é lido para o botão de controle", AUI,
+           "if nome in _CHAVE_DO_CONTROLE else None)", "if nome not in _CHAVE_DO_CONTROLE else None)"))
+    add(_m("TAU136", "teclado", "um erro ao refazer UM balão (aviso `changed`) escapa para o Qt", "T4b: nenhuma exceção sai de um sinal do Qt", AUI,
+           L("@_seguro(None)", "def _ao_mudar_a_acao(janela, nome: str) -> None:"), "def _ao_mudar_a_acao(janela, nome: str) -> None:"))
+    add(_m("TAU137", "teclado", "os balões não são feitos ao ligar (ficam com o texto de antes até algum texto mudar)", "T4b-5: ao montar a barra, os balões já mostram a tecla", AUI,
+           L("    atualizar_as_dicas(janela)", "    for nome in _TODAS_AS_ACOES:", "        acao = getattr(janela, nome, None)"), L("    for nome in _TODAS_AS_ACOES:", "        acao = getattr(janela, nome, None)")))
+    add(_m("TAU138", "teclado", "os balões não acompanham o texto que muda (o aviso `changed` não é ligado)", "T4b-5: o balão acompanha o texto da ação", AUI,
+           "            acao.changed.connect(functools.partial(_ao_mudar_a_acao, janela, nome))", "            pass"))
+    add(_m("TAU139", "teclado", "todo aviso `changed` refaz o balão do ÚLTIMO botão (a variável do laço é lida tarde)", "T4b-5: cada ação refaz o balão DELA", AUI,
+           "acao.changed.connect(functools.partial(_ao_mudar_a_acao, janela, nome))", "acao.changed.connect(lambda *_: _ao_mudar_a_acao(janela, nome))"))
+    add(_m("TAU140", "teclado", "todo aviso `changed` refaz o balão do Desfazer", "T4b-5: cada ação refaz o balão DELA", AUI,
+           "functools.partial(_ao_mudar_a_acao, janela, nome)", 'functools.partial(_ao_mudar_a_acao, janela, "act_undo")'))
+    add(_m("TAU141", "teclado", "uma ação que a janela não tem aborta a ligação das que vêm depois", "T4b-5: a ação que falta não impede as outras", AUI,
+           L("        acao = getattr(janela, nome, None)", "        if acao is not None:", "            acao.changed.connect("), L("        acao = getattr(janela, nome, None)", "        if True:", "            acao.changed.connect(")))
+    add(_m("TAU142", "teclado", "só as ações do Qt acompanham o texto que muda (gravar, que alterna, perde o balão certo)", "T4b-5: os botões de controle acompanham o texto que muda", AUI,
+           L("    atualizar_as_dicas(janela)", "    for nome in _TODAS_AS_ACOES:", "        acao = getattr(janela, nome, None)"), L("    atualizar_as_dicas(janela)", "    for nome in _ACOES_DO_QT:", "        acao = getattr(janela, nome, None)")))
+    add(_m("TAU143", "teclado", "um erro ao ligar os balões escapa para a montagem da janela", "T4b: nenhuma exceção sai da montagem", AUI,
+           L("@_seguro(None)", "def ligar_as_dicas(janela) -> None:"), "def ligar_as_dicas(janela) -> None:"))
+
     # ---- as regras ligadas à ativação (ativacao.py, ativacao_ui.py) e à janela (main_window.py, protegida pelo teste estático)
     add(_m("ATV63", "ativacao", "a tecla que o mapa JÁ TEM passa a ser recusada se for reservada (mapas antigos deixariam de salvar)",
            "D12: manter a tecla que o mapa já tinha nunca é recusado, o que já funciona continua funcionando", ATV,

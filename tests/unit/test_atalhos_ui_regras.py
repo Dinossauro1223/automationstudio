@@ -13,6 +13,7 @@ conferir com objetos de mentira, como no módulo do foco (tests/unit/test_teclad
 - `TecladoDaJanela.bip`: respeita a opção "Som de confirmação" na hora de tocar.
 
 Todo erro de uma dessas peças vai ao log com a marca `TECLADO_ATALHOS erro=` e a interface segue: o filtro de eventos de um aplicativo nunca pode levantar exceção."""
+import enum
 import importlib
 from types import SimpleNamespace
 
@@ -47,7 +48,7 @@ KEY_PRESS, KEY_RELEASE, MOUSE_MOVE = 6, 7, 5
 CTRL, SHIFT, ALT, META, KEYPAD = 1 << 26, 1 << 25, 1 << 27, 1 << 28, 1 << 29
 ENTER_DA_LETRA, ENTER_DO_NUMERICO, ESPACO, ESC, LETRA_A = 100, 101, 102, 103, 104
 _QT = SimpleNamespace(ControlModifier=CTRL, ShiftModifier=SHIFT, AltModifier=ALT, MetaModifier=META, KeypadModifier=KEYPAD, OtherFocusReason="outra-razao",
-                      Key_Return=ENTER_DA_LETRA, Key_Enter=ENTER_DO_NUMERICO, Key_Space=ESPACO, Key_Escape=ESC)
+                      Key_Return=ENTER_DA_LETRA, Key_Enter=ENTER_DO_NUMERICO, Key_Space=ESPACO, Key_Escape=ESC, WindowContextHelpButtonHint="botao-de-ajuda")
 _QEVENT = SimpleNamespace(KeyPress=KEY_PRESS, KeyRelease=KEY_RELEASE, MouseMove=MOUSE_MOVE)
 _QKEYSEQUENCE = SimpleNamespace(PortableText="portavel")
 
@@ -62,6 +63,10 @@ class _Evento:
     def __init__(self, tecla=None, tipo=KEY_PRESS, repeticao=False, modificadores=0, codigo=0):
         self.tecla = Tecla("F1") if tecla is None else tecla
         self._tipo, self._repeticao, self._modificadores, self._codigo = tipo, repeticao, modificadores, codigo
+        self.aceitos = 0
+
+    def accept(self):
+        self.aceitos += 1
 
     def type(self):
         return self._tipo
@@ -697,19 +702,21 @@ def test_acao_que_a_janela_nao_tem_e_pulada_sem_erro(monkeypatch):
     assert log == [] and _dicas(acoes) == {n: d for n, d in DICAS_COM_O_GERENCIADOR.items() if n != "btn_emergency"}
 
 
-def test_uma_acao_que_falha_nao_impede_as_outras_e_o_erro_vai_ao_log(monkeypatch):
+@pytest.mark.parametrize("tipo_do_erro", [RuntimeError, ValueError, AttributeError], ids=["runtime", "value", "attribute"])
+def test_uma_acao_que_falha_nao_impede_as_outras_e_o_erro_vai_ao_log(tipo_do_erro, monkeypatch):
+    """Qualquer exceção (e não só o RuntimeError de um objeto de C++ apagado) fica na ação que falhou."""
     log, _aberturas, _tradutor = _preparar(monkeypatch)
     acoes = _barra()
 
     def quebrada(texto):
-        raise RuntimeError("balão recusado")
+        raise tipo_do_erro("balão recusado")
 
     acoes["btn_record"].setToolTip = quebrada
     janela = _janela_da_barra(acoes, registros=_registros(**TECLAS_DE_FABRICA))
     aui.atualizar_as_dicas(janela)
     assert acoes["btn_record"].toolTip() == "● Iniciar gravação"
     assert {n: acoes[n].toolTip() for n in NOMES_DAS_ACOES if n != "btn_record"} == {n: d for n, d in DICAS_COM_O_GERENCIADOR.items() if n != "btn_record"}
-    assert len(log) == 1 and "TECLADO_ATALHOS erro=RuntimeError: balão recusado" in log[0]
+    assert len(log) == 1 and f"TECLADO_ATALHOS erro={tipo_do_erro.__name__}: balão recusado" in log[0] and "onde=_aplicar:btn_record" in log[0]
 
 
 def test_se_o_plano_falha_os_botoes_de_controle_ficam_sem_tecla_e_os_outros_seguem(monkeypatch):
@@ -789,3 +796,185 @@ def test_vivo_diz_se_o_widget_existe_e_se_o_objeto_de_c_mais_mais_ainda_existe()
 
 def test_os_nomes_que_a_janela_de_teste_e_o_log_conhecem_sao_os_do_modulo():
     assert (aui.TITULO, aui.NOME_DO_DIALOGO, aui.NOME_DO_TEXTO, aui.NOME_DO_BOTAO) == ("Atalhos do teclado", "dialogoDosAtalhos", "textoDosAtalhos", "fecharOsAtalhos")
+
+
+# ================================================================================================ o código da tecla, enum ou inteiro
+class _Chave(enum.Enum):
+    """Uma enum que NÃO é inteira (como o PySide6 antigo entrega as `Qt.Key_*`): só tem `.value`; `int()` direto nela estoura."""
+    RETURN = ENTER_DA_LETRA
+    ENTER = ENTER_DO_NUMERICO
+
+
+@pytest.mark.parametrize("como", ["enum-dos-dois-lados", "enum-so-no-qt", "enum-so-no-evento"])
+def test_o_codigo_da_tecla_e_comparado_como_numero_seja_enum_ou_inteiro(como, monkeypatch):
+    log, _aberturas, _tradutor = _preparar(monkeypatch)
+    qt = SimpleNamespace(**vars(_QT))
+    if como != "enum-so-no-evento":
+        qt.Key_Return, qt.Key_Enter = _Chave.RETURN, _Chave.ENTER
+    monkeypatch.setattr(aui, "Qt", qt)
+    codigo = ENTER_DA_LETRA if como == "enum-so-no-qt" else _Chave.RETURN
+    assert aui._fecha_a_lista_com(_Evento(codigo=codigo, tecla=Tecla("ENTER"))) is True and log == [], log
+
+
+# ================================================================================================ o que ainda não pode escapar para o Qt
+def test_um_erro_fora_do_laco_das_acoes_tambem_nao_sai_de_atualizar_as_dicas(monkeypatch):
+    log, _aberturas, _tradutor = _preparar(monkeypatch)
+
+    def quebra(*args):
+        raise RuntimeError("fora do laço")
+
+    monkeypatch.setattr(aui, "_aplicar", quebra)
+    assert aui.atualizar_as_dicas(_janela()) is None
+    assert len(log) == 1 and "TECLADO_ATALHOS erro=RuntimeError: fora do laço" in log[0] and "onde=atualizar_as_dicas" in log[0]
+
+
+def test_um_erro_ao_refazer_um_balao_nao_sai_do_aviso_da_acao(monkeypatch):
+    log, _aberturas, _tradutor = _preparar(monkeypatch)
+
+    def quebra(*args):
+        raise RuntimeError("balão")
+
+    monkeypatch.setattr(aui, "_aplicar", quebra)
+    assert aui._ao_mudar_a_acao(_janela(), "btn_record") is None
+    assert len(log) == 1 and "TECLADO_ATALHOS erro=RuntimeError: balão" in log[0] and "onde=_ao_mudar_a_acao" in log[0]
+
+
+def test_um_erro_ao_ligar_as_dicas_nao_sai_para_a_montagem_da_janela(monkeypatch):
+    log, _aberturas, _tradutor = _preparar(monkeypatch)
+
+    def quebra(*args):
+        raise RuntimeError("ligar")
+
+    monkeypatch.setattr(aui, "atualizar_as_dicas", quebra)
+    assert aui.ligar_as_dicas(_janela()) is None
+    assert len(log) == 1 and "TECLADO_ATALHOS erro=RuntimeError: ligar" in log[0] and "onde=ligar_as_dicas" in log[0]
+
+
+# ================================================================================================ o diálogo de verdade, com as peças do Qt de mentira
+class _Gravador:
+    """Uma peça do Qt de mentira (texto, botão, layout) que GRAVA o que lhe pedem em vez de fazer: `criado_com` são os argumentos da criação, `pedidos(nome)` os argumentos de cada
+    chamada a `nome`. O teste confere o que o diálogo pede ao Qt; o que o Qt faz com o pedido é o que os testes de janela, com o Qt de verdade, provam."""
+
+    def __init__(self, *args, **kwargs):
+        self.criado_com = args
+        self.chamadas = []
+        self.clicked = _Sinal()
+
+    def __getattr__(self, nome):
+        if nome.startswith("_"):
+            raise AttributeError(nome)
+
+        def pedido(*args, **kwargs):
+            self.chamadas.append((nome, args))
+
+        return pedido
+
+    def pedidos(self, nome):
+        return [args for n, args in self.chamadas if n == nome]
+
+
+def _montar_o_dialogo(monkeypatch, janela=None, conteudo="<b>lista</b>"):
+    """O `DialogoDosAtalhos` DE VERDADE (a classe do módulo), com o texto, o botão e os layouts trocados por gravadores e os métodos do QDialog que ele usa gravando em
+    `pedidos` (na ordem). O que o QDialog devolve a `eventFilter` quando o diálogo não trata a tecla é "do-qt". Devolve (dialogo, pedidos, log)."""
+    log, _aberturas, _tradutor = _preparar(monkeypatch)
+    for nome in ("QTextBrowser", "QPushButton", "QVBoxLayout", "QHBoxLayout"):
+        monkeypatch.setattr(aui, nome, _Gravador)
+    pedidos = []
+    classe = aui.DialogoDosAtalhos
+    base = classe.__mro__[1]
+    monkeypatch.setattr(base, "__init__", lambda self, *args, **kwargs: pedidos.append(("__init__", args)))
+    monkeypatch.setattr(base, "keyPressEvent", lambda self, evento: pedidos.append(("super.keyPressEvent", (evento,))), raising=False)
+    monkeypatch.setattr(base, "eventFilter", lambda self, objeto, evento: pedidos.append(("super.eventFilter", (objeto, evento))) or "do-qt", raising=False)
+    for nome in ("setObjectName", "setWindowTitle", "setWindowFlag", "resize", "accept"):
+        monkeypatch.setattr(classe, nome, (lambda n: lambda self, *args: pedidos.append((n, args)))(nome), raising=False)
+    janela = janela if janela is not None else _janela()
+    return classe(janela, conteudo), pedidos, log
+
+
+def test_o_dialogo_e_filho_da_janela_principal_com_titulo_nome_e_sem_o_botao_de_ajuda(monkeypatch):
+    janela = _janela()
+    _dialogo, pedidos, _log = _montar_o_dialogo(monkeypatch, janela)
+    assert ("__init__", (janela,)) in pedidos, "a lista é filha da janela principal (é por isso que ela só bloqueia a janela principal)"
+    assert ("setObjectName", ("dialogoDosAtalhos",)) in pedidos
+    assert ("setWindowTitle", ("Atalhos do teclado",)) in pedidos
+    assert ("setWindowFlag", ("botao-de-ajuda", False)) in pedidos, "sem o \"?\" da barra de título (o Windows o poria ao lado do fechar)"
+    assert [p for p in pedidos if p[0] == "resize"] == [("resize", (aui.LARGURA_DA_LISTA, aui.ALTURA_DA_LISTA))]
+
+
+def test_o_texto_da_lista_e_um_leitor_de_html_que_nao_abre_links_com_o_filtro_de_teclas_e_o_foco(monkeypatch):
+    dialogo, _pedidos, _log = _montar_o_dialogo(monkeypatch, conteudo="<h3>Atalhos</h3><p>F1</p>")
+    texto = dialogo.texto
+    assert texto.criado_com == (dialogo,)
+    assert texto.pedidos("setObjectName") == [("textoDosAtalhos",)]
+    assert texto.pedidos("setOpenLinks") == [(False,)]
+    assert texto.pedidos("setHtml") == [("<h3>Atalhos</h3><p>F1</p>",)] and texto.pedidos("setPlainText") == [], "a lista é HTML: como texto simples apareceriam as marcas"
+    assert texto.pedidos("installEventFilter") == [(dialogo,)], "o texto somente leitura consome o Enter com texto selecionado: o filtro é o que deixa o Enter fechar a lista"
+    assert texto.pedidos("setFocus") == [()], "a lista abre com o foco no texto (as setas e o Page Down o rolam)"
+
+
+def test_o_botao_fechar_fecha_a_lista_e_e_o_padrao_do_dialogo(monkeypatch):
+    dialogo, _pedidos, _log = _montar_o_dialogo(monkeypatch)
+    botao = dialogo.fechar
+    assert botao.criado_com == ("Fechar", dialogo)
+    assert botao.pedidos("setObjectName") == [("fecharOsAtalhos",)]
+    assert botao.pedidos("setDefault") == [(True,)]
+    assert botao.clicked.ligados == [dialogo.accept], "o clique no botão aceita (fecha) o diálogo"
+
+
+def _enter(**mais):
+    return _Evento(tecla=Tecla("ENTER"), codigo=ENTER_DA_LETRA, **mais)
+
+
+def test_o_enter_no_texto_fecha_a_lista_e_a_tecla_e_consumida(monkeypatch):
+    dialogo, pedidos, log = _montar_o_dialogo(monkeypatch)
+    evento = _enter()
+    assert dialogo.eventFilter(dialogo.texto, evento) is True
+    assert pedidos.count(("accept", ())) == 1 and ("super.eventFilter", (dialogo.texto, evento)) not in pedidos and log == []
+
+
+@pytest.mark.parametrize("quem, evento", [
+    ("texto", _enter(tipo=KEY_RELEASE)), ("outro", _enter()), ("texto", _Evento(tecla=Tecla("A", texto="a"), codigo=LETRA_A)),
+    ("texto", _enter(modificadores=CTRL)), ("texto", _Evento(tipo=MOUSE_MOVE))],
+    ids=["soltura-do-enter", "enter-em-outro-objeto", "outra-tecla", "ctrl-enter", "mouse"])
+def test_o_que_nao_fecha_a_lista_passa_ao_qt_sem_fechar(quem, evento, monkeypatch):
+    dialogo, pedidos, log = _montar_o_dialogo(monkeypatch)
+    objeto = dialogo.texto if quem == "texto" else object()
+    assert dialogo.eventFilter(objeto, evento) == "do-qt"
+    assert ("accept", ()) not in pedidos and ("super.eventFilter", (objeto, evento)) in pedidos and log == []
+
+
+def test_um_erro_no_filtro_de_teclas_do_dialogo_nao_consome_a_tecla_e_vai_ao_log(monkeypatch):
+    dialogo, _pedidos, log = _montar_o_dialogo(monkeypatch)
+
+    def recusa(*args):
+        raise RuntimeError("não fechou")
+
+    monkeypatch.setattr(type(dialogo), "accept", recusa)
+    assert dialogo.eventFilter(dialogo.texto, _enter()) is False
+    assert len(log) == 1 and "TECLADO_ATALHOS erro=RuntimeError: não fechou" in log[0] and "onde=eventFilter" in log[0]
+
+
+def test_o_enter_e_o_f1_no_dialogo_aceitam_a_tecla_e_fecham_a_lista(monkeypatch):
+    for evento in (_enter(), _Evento(tecla=Tecla("F1"), codigo=ESPACO)):
+        dialogo, pedidos, log = _montar_o_dialogo(monkeypatch)
+        dialogo.keyPressEvent(evento)
+        assert evento.aceitos == 1 and pedidos.count(("accept", ())) == 1 and not [p for p in pedidos if p[0] == "super.keyPressEvent"] and log == []
+
+
+def test_as_outras_teclas_no_dialogo_vao_para_o_qt_que_faz_o_esc_fechar_a_lista(monkeypatch):
+    dialogo, pedidos, log = _montar_o_dialogo(monkeypatch)
+    for evento in (_Evento(tecla=Tecla("ESC"), codigo=ESC), _enter(modificadores=CTRL), _Evento(tecla=Tecla("F1"), repeticao=True, codigo=ESPACO)):
+        dialogo.keyPressEvent(evento)
+        assert ("super.keyPressEvent", (evento,)) in pedidos and evento.aceitos == 0
+    assert ("accept", ()) not in pedidos and log == []
+
+
+def test_um_erro_no_aperto_de_tecla_do_dialogo_nao_sai_para_o_qt_e_vai_ao_log(monkeypatch):
+    dialogo, _pedidos, log = _montar_o_dialogo(monkeypatch)
+
+    def recusa(*args):
+        raise RuntimeError("não fechou")
+
+    monkeypatch.setattr(type(dialogo), "accept", recusa)
+    assert dialogo.keyPressEvent(_enter()) is None
+    assert len(log) == 1 and "TECLADO_ATALHOS erro=RuntimeError: não fechou" in log[0] and "onde=keyPressEvent" in log[0]
