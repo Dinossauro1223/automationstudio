@@ -3170,6 +3170,149 @@ def catalogo() -> list[Mutante]:
     add(_m("TAU143", "teclado", "um erro ao ligar os balões escapa para a montagem da janela", "T4b: nenhuma exceção sai da montagem", AUI,
            L("@_seguro(None)", "def ligar_as_dicas(janela) -> None:"), "def ligar_as_dicas(janela) -> None:"))
 
+    # ---- (T4b) a ligação com a janela principal, com as Configurações e com o teclado: o F1 no filtro da janela, o Esc que cede à lista, os balões dos botões, a dica da navegação,
+    # o bip e a caixa do som (a opção, a gravação e a volta na abertura seguinte). Provada sem o Qt de verdade por tests/static/test_ligacao_atalhos.py (o código-fonte lido como
+    # árvore), tests/unit/test_atalhos_ui_regras.py (o bip, chamado como função solta), tests/unit/test_teclado_edicao.py (a dica) e tests/persistence/test_app_settings.py (a opção
+    # volta como foi gravada). Os testes de janela (tests/gui/test_atalhos_janela.py) só o Actions roda: o que só eles pegariam NÃO entra aqui.
+    _j_f1 = "        if tratar_o_f1(self, watched, event):  # 25.9 (T4b): o F1 abre a lista de atalhos de qualquer widget da janela; antes do Esc, que enquanto ela está aberta é dela"
+    _j_esc = " and not self._teclado_editando() and not lista_aberta(self):"
+    _j_emerg = "        self.btn_emergency=emergency  # 25.9 (T4b): o balão do botão mostra a tecla de controle dele (atalhos_ui.ligar_as_dicas)"
+    _j_ligar = "        ligar_as_dicas(self)  # 25.9 (T4b): o balão de cada botão mostra a tecla que o aciona e acompanha o texto que muda; depois da última ação da barra"
+    _j_mouse = ("        self.btn_toggle_mouse=toolbar.addAction('🖱 Mostrar mouse'); self.btn_toggle_mouse.setCheckable(True); "
+                "self.btn_toggle_mouse.triggered.connect(self._toggle_mouse_overlay)")
+    _j_dicas = ("        atualizar_as_dicas(self)  # 25.9 (T4b): os balões leem o plano DEPOIS de o registro o refazer; sem o gerenciador também se refazem "
+                "(os de controle ficam sem tecla)")
+    _j_registro = L("        if self.hotkey_manager.available:", "            self.ativacao.registrar()")
+    _j_importa = "from .atalhos_ui import atualizar_as_dicas, lista_aberta, ligar_as_dicas, tratar_o_f1"
+    _j_undo = ('        self.undo_ram.setToolTip("Limite aproximado de memória reservado ao histórico de Undo/Redo."); '
+               'cf.addRow("Memória RAM para Undo/Redo:",self.undo_ram)')
+    _j_coment = "        # 25.9 (T4b): o bip que confirma a edição pelo teclado pode ser desligado. É a ÚLTIMA linha da guia: a ordem de Tab segue a que se vê."
+    _j_caixa = L('        self.confirm_sound=QCheckBox("Som de confirmação ao editar pelo teclado")',
+                 "        self.confirm_sound.setChecked(som_ligado(main_window.visual_settings))", "        cf.addRow(self.confirm_sound)")
+    _j_grava = "            CHAVE_DO_SOM:self.confirm_sound.isChecked()"
+    _j_se_som = '        if som_ligado(getattr(self._janela, "visual_settings", None)):'
+    _j_dica = ("Enter edita este comando  ·  Insert cria um comando  ·  ' edita a espera antes dele  ·  F2 edita a célula  ·  Shift+Enter abre os detalhes")
+    # as peças do módulo da interface que a janela importa
+    add(_m("TAJ01", "teclado", "a janela deixa de importar `tratar_o_f1` (o F1 estoura ao ser apertado)", "T4b-1: a janela importa as peças do módulo da interface pelo nome", JAN,
+           _j_importa, "from .atalhos_ui import atualizar_as_dicas, lista_aberta, ligar_as_dicas"))
+    add(_m("TAJ02", "teclado", "a janela deixa de importar `lista_aberta` (o Esc estoura)", "T4b-1: a janela importa as peças do módulo da interface pelo nome", JAN,
+           _j_importa, "from .atalhos_ui import atualizar_as_dicas, ligar_as_dicas, tratar_o_f1"))
+    add(_m("TAJ03", "teclado", "a janela deixa de importar `ligar_as_dicas` (a barra não monta)", "T4b-5: a janela importa as peças do módulo da interface pelo nome", JAN,
+           _j_importa, "from .atalhos_ui import atualizar_as_dicas, lista_aberta, tratar_o_f1"))
+    add(_m("TAJ04", "teclado", "a janela deixa de importar `atualizar_as_dicas` (o registro dos atalhos estoura)", "T4b-5: a janela importa as peças do módulo da interface pelo nome", JAN,
+           _j_importa, "from .atalhos_ui import lista_aberta, ligar_as_dicas, tratar_o_f1"))
+    # o F1 no filtro de eventos da janela
+    add(_m("TAJ05", "teclado", "o F1 nunca chega ao tratamento (a ligação do filtro está morta)", "T4b-1: o F1 é tratado no filtro da janela, antes do Esc", JAN,
+           "        if tratar_o_f1(self, watched, event):", "        if False and tratar_o_f1(self, watched, event):"))
+    add(_m("TAJ06", "teclado", "o F1 abre a lista mas o filtro devolve False (o widget com o foco ainda recebe o F1)", "T4b-1: o F1 que abriu a lista é consumido", JAN,
+           L(_j_f1, "            return True"), L(_j_f1, "            return False")))
+    add(_m("TAJ07", "teclado", "o F1 abre a lista e o filtro segue adiante (cai no Esc e no resto do filtro)", "T4b-1: o F1 que abriu a lista é consumido", JAN,
+           L(_j_f1, "            return True"), L(_j_f1, "            pass")))
+    add(_m("TAJ08", "teclado", "o filtro passa o evento e o objeto trocados para o tratamento do F1", "T4b-1: o F1 é tratado com (janela, objeto, evento)", JAN,
+           "        if tratar_o_f1(self, watched, event):", "        if tratar_o_f1(self, event, watched):"))
+    add(_m("TAJ09", "teclado", "o filtro esquece de passar o evento para o tratamento do F1", "T4b-1: o F1 é tratado com (janela, objeto, evento)", JAN,
+           "        if tratar_o_f1(self, watched, event):", "        if tratar_o_f1(self, watched):"))
+    add(_m("TAJ10", "teclado", "o F1 só vale quando o objeto observado é a própria janela (a tabela, a barra lateral e os campos não o recebem)", "T4b-1: o F1 abre a lista de qualquer widget da janela", JAN,
+           "        if tratar_o_f1(self, watched, event):", "        if watched is self and tratar_o_f1(self, watched, event):"))
+    # o Esc cede à lista (e à edição pelo teclado)
+    add(_m("TAJ11", "teclado", "o Esc do aplicativo não cede mais à lista aberta (fecha a barra lateral ou volta de tela em vez de fechar a lista)", "T4b-1: o Esc do aplicativo cede à lista de atalhos", JAN,
+           _j_esc, " and not self._teclado_editando():"))
+    add(_m("TAJ12", "teclado", "o Esc do aplicativo só vale com a lista ABERTA (a negação some)", "T4b-1: o Esc do aplicativo cede à lista de atalhos", JAN,
+           "and not lista_aberta(self):", "and lista_aberta(self):"))
+    add(_m("TAJ13", "teclado", "o Esc pergunta da lista a `None` (nunca a vê aberta e nunca cede)", "T4b-1: o Esc do aplicativo cede à lista de atalhos", JAN,
+           "and not lista_aberta(self):", "and not lista_aberta(None):"))
+    add(_m("TAJ14", "teclado", "o Esc do aplicativo não cede mais à edição pelo teclado (cancela a edição e ainda age sobre a tela)", "T4b: o Esc cede à edição pelo teclado e à lista", JAN,
+           _j_esc, " and not lista_aberta(self):"))
+    add(_m("TAJ15", "teclado", "a cessão ao Esc vira `ou` (precedência: o ramo roda em TODA tecla com a lista fechada)", "T4b: o Esc cede à edição pelo teclado e à lista", JAN,
+           _j_esc, " and not self._teclado_editando() or not lista_aberta(self):"))
+    # a barra do alto: o botão Parar tudo e a ligação dos balões
+    add(_m("TAJ16", "teclado", "a barra deixa de guardar o botão Parar tudo em `self.btn_emergency` (o balão dele fica sem a tecla)", "T4b-5: a barra guarda o botão Parar tudo", JAN,
+           L(_j_emerg, ""), ""))
+    add(_m("TAJ17", "teclado", "a barra nunca liga os balões às ações (nenhum botão mostra a tecla)", "T4b-5: os balões se ligam depois da última ação da barra", JAN,
+           L(_j_ligar, ""), ""))
+    add(_m("TAJ18", "teclado", "os balões se ligam ANTES de a última ação da barra existir (o botão Mostrar mouse fica de fora)", "T4b-5: os balões se ligam depois da última ação da barra", JAN,
+           L(_j_mouse, _j_ligar), L(_j_ligar, _j_mouse)))
+    add(_m("TAJ19", "teclado", "a barra só refaz os balões uma vez, não os liga ao texto que muda (o Gravar, que alterna, fica com a tecla velha)", "T4b-5: os balões se ligam depois da última ação da barra", JAN,
+           _j_ligar, _j_ligar.replace("ligar_as_dicas(self)", "atualizar_as_dicas(self)", 1)))
+    # o registro dos atalhos refaz os balões
+    add(_m("TAJ20", "teclado", "o registro dos atalhos deixa de refazer os balões (a tecla nova não aparece no botão)", "T4b-5: os balões se refazem a cada registro dos atalhos", JAN,
+           L(_j_dicas, ""), ""))
+    add(_m("TAJ21", "teclado", "os balões só se refazem quando existe o gerenciador de teclas globais (sem ele ficam como estavam)", "T4b-5: os balões se refazem mesmo sem o gerenciador", JAN,
+           L(_j_registro, _j_dicas), L(_j_registro, "    " + _j_dicas)))
+    add(_m("TAJ22", "teclado", "o registro dos atalhos sai cedo sem o gerenciador (os balões não se refazem)", "T4b-5: os balões se refazem mesmo sem o gerenciador", JAN,
+           _j_registro, L("        if not self.hotkey_manager.available:", "            return", "        self.ativacao.registrar()")))
+    add(_m("TAJ23", "teclado", "os balões se refazem ANTES de o registro refazer o plano (mostram a tecla de antes)", "T4b-5: os balões leem o plano depois do registro", JAN,
+           L(_j_registro, "        atualizar_as_dicas(self)"), L("        atualizar_as_dicas(self)", "        if self.hotkey_manager.available:", "            self.ativacao.registrar()")))
+    add(_m("TAJ24", "teclado", "o registro de verdade deixa de depender do gerenciador de teclas globais", "T4b-5: só o registro depende do gerenciador, os balões não", JAN,
+           _j_registro, "        self.ativacao.registrar()"))
+    add(_m("TAJ25", "teclado", "o registro dos atalhos refaz os balões de `None` (nunca acha os botões)", "T4b-5: os balões se refazem a cada registro dos atalhos", JAN,
+           "        atualizar_as_dicas(self)  # 25.9", "        atualizar_as_dicas(None)  # 25.9"))
+    # as teclas de janela do Qt: o F1 NÃO é uma delas
+    add(_m("TAJ26", "teclado", "o F1 vira atalho do Qt no botão do Tutorial (toma a tecla antes do teclado da lista e ninguém mais a usa num comando)", "T4b-1: o F1 não é um atalho do Qt", JAN,
+           "self.btn_tutorial.triggered.connect(self._open_tutorial)", "self.btn_tutorial.triggered.connect(self._open_tutorial); self.btn_tutorial.setShortcut(QKeySequence('F1'))"))
+    add(_m("TAJ27", "teclado", "o atalho das Configurações passa de Ctrl+, para Ctrl+. (a lista de F1 continuaria dizendo Ctrl+,)", "T4b: as teclas de janela do Qt são as que a lista diz", JAN,
+           "self.btn_settings.setShortcut(QKeySequence('Ctrl+,'))", "self.btn_settings.setShortcut(QKeySequence('Ctrl+.'))"))
+    add(_m("TAJ28", "teclado", "a barra perde o atalho Ctrl+Y do Refazer (a lista de F1 continuaria dizendo que ele existe)", "T4b: as teclas de janela do Qt são as que a lista diz", JAN,
+           " self.act_redo.setShortcut(QKeySequence('Ctrl+Y'));", ""))
+    add(_m("TAJ29", "teclado", "o Desfazer passa de Ctrl+Z para Ctrl+Shift+Z (a lista de F1 continuaria dizendo Ctrl+Z)", "T4b: as teclas de janela do Qt são as que a lista diz", JAN,
+           "self.act_undo.setShortcut(QKeySequence('Ctrl+Z'))", "self.act_undo.setShortcut(QKeySequence('Ctrl+Shift+Z'))"))
+    # as Configurações: a caixa do som
+    add(_m("TAJ30", "teclado", "as Configurações deixam de importar `CHAVE_DO_SOM` (abrir a janela estoura)", "T4b-7: as Configurações usam a chave e o padrão do módulo puro", EDI,
+           "from .atalhos_do_teclado import CHAVE_DO_SOM, som_ligado", "from .atalhos_do_teclado import som_ligado"))
+    add(_m("TAJ31", "teclado", "as Configurações deixam de importar `som_ligado` (abrir a janela estoura)", "T4b-7: as Configurações usam a chave e o padrão do módulo puro", EDI,
+           "from .atalhos_do_teclado import CHAVE_DO_SOM, som_ligado", "from .atalhos_do_teclado import CHAVE_DO_SOM"))
+    add(_m("TAJ32", "teclado", "a opção do som deixa de ser uma caixa de seleção", "T4b-7: o som de confirmação é uma caixa de seleção nos Controles", EDI,
+           'self.confirm_sound=QCheckBox("Som de confirmação ao editar pelo teclado")', 'self.confirm_sound=QLineEdit("Som de confirmação ao editar pelo teclado")'))
+    add(_m("TAJ33", "teclado", "a caixa nasce sempre marcada (o som desligado não volta desligado na abertura seguinte)", "T4b-7: a caixa mostra o que está gravado", EDI,
+           "self.confirm_sound.setChecked(som_ligado(main_window.visual_settings))", "self.confirm_sound.setChecked(True)"))
+    add(_m("TAJ34", "teclado", "a caixa nasce sempre desmarcada (quem nunca mexeu no som o vê desligado)", "T4b-7: o som é ligado de fábrica", EDI,
+           "self.confirm_sound.setChecked(som_ligado(main_window.visual_settings))", "self.confirm_sound.setChecked(False)"))
+    add(_m("TAJ35", "teclado", "a caixa pergunta o som a `None` (sempre ligado)", "T4b-7: a caixa mostra o que está gravado", EDI,
+           "self.confirm_sound.setChecked(som_ligado(main_window.visual_settings))", "self.confirm_sound.setChecked(som_ligado(None))"))
+    add(_m("TAJ36", "teclado", "a caixa pergunta o som ao objeto das configurações do programa em vez das opções visuais (que não é um mapeamento: sempre ligado)", "T4b-7: a caixa mostra o que está gravado", EDI,
+           "self.confirm_sound.setChecked(som_ligado(main_window.visual_settings))", "self.confirm_sound.setChecked(som_ligado(main_window.settings))"))
+    add(_m("TAJ37", "teclado", "a caixa do som some do formulário", "T4b-7: a caixa é a última linha da guia Controles", EDI,
+           "        cf.addRow(self.confirm_sound)\n", ""))
+    add(_m("TAJ38", "teclado", "a caixa do som sobe para antes da memória do desfazer (a ordem de Tab deixa de seguir a que se vê)", "T4b-7: a caixa é a última linha da guia Controles", EDI,
+           L(_j_undo, _j_coment, _j_caixa), L(_j_caixa, _j_undo)))
+    add(_m("TAJ39", "teclado", "a caixa do som ganha um rótulo à esquerda (vira uma linha de duas colunas)", "T4b-7: a caixa é a última linha da guia Controles", EDI,
+           "        cf.addRow(self.confirm_sound)", '        cf.addRow("Som:", self.confirm_sound)'))
+    add(_m("TAJ40", "teclado", "uma linha nova aparece depois da caixa do som (ela deixa de ser a última da guia)", "T4b-7: a caixa é a última linha da guia Controles", EDI,
+           "        cf.addRow(self.confirm_sound)\n", '        cf.addRow(self.confirm_sound)\n        cf.addRow("", QLabel("O bip não toca com a caixa desmarcada."))\n'))
+    add(_m("TAJ41", "teclado", "salvar as Configurações deixa de gravar o som", "T4b-7: o `apply` grava o som nas opções visuais", EDI,
+           L(_j_grava, ""), ""))
+    add(_m("TAJ42", "teclado", "salvar as Configurações grava sempre o som ligado", "T4b-7: o `apply` grava o que a caixa mostra", EDI,
+           _j_grava, "            CHAVE_DO_SOM:True"))
+    add(_m("TAJ43", "teclado", "salvar as Configurações grava o som ao contrário", "T4b-7: o `apply` grava o que a caixa mostra", EDI,
+           _j_grava, "            CHAVE_DO_SOM:not self.confirm_sound.isChecked()"))
+    add(_m("TAJ44", "teclado", "salvar as Configurações grava o som numa chave que ninguém lê", "T4b-7: o `apply` grava na chave `confirm_sound`", EDI,
+           _j_grava, '            "confirm_beep":self.confirm_sound.isChecked()'))
+    add(_m("TAJ45", "teclado", "salvar as Configurações grava o MÉTODO `isChecked` (sem os parênteses) em vez do valor", "T4b-7: o `apply` grava o que a caixa mostra", EDI,
+           _j_grava, "            CHAVE_DO_SOM:self.confirm_sound.isChecked"))
+    # o bip
+    add(_m("TAJ46", "teclado", "o bip toca sempre (a opção do som não cala nada)", "T4b-7: o bip só toca com o som ligado", "automationstudio/teclado_ui.py",
+           L(_j_se_som, "            QApplication.beep()"), "        QApplication.beep()"))
+    add(_m("TAJ47", "teclado", "o bip pergunta o som a `None` (a opção nunca cala)", "T4b-7: o bip só toca com o som ligado", "automationstudio/teclado_ui.py",
+           _j_se_som, "        if som_ligado(None):"))
+    add(_m("TAJ48", "teclado", "o bip procura a opção num atributo que a janela não tem (a opção nunca cala)", "T4b-7: o bip só toca com o som ligado", "automationstudio/teclado_ui.py",
+           _j_se_som, '        if som_ligado(getattr(self._janela, "visual", None)):'))
+    add(_m("TAJ49", "teclado", "o bip toca só com o som DESLIGADO", "T4b-7: o bip só toca com o som ligado", "automationstudio/teclado_ui.py",
+           _j_se_som, '        if not som_ligado(getattr(self._janela, "visual_settings", None)):'))
+    add(_m("TAJ50", "teclado", "o bip procura a opção no objeto do teclado em vez de na janela (a opção nunca cala)", "T4b-7: o bip só toca com o som ligado", "automationstudio/teclado_ui.py",
+           _j_se_som, '        if som_ligado(getattr(self, "visual_settings", None)):'))
+    add(_m("TAJ51", "teclado", "o bip pergunta a opção e não toca (o `beep` some)", "T4b-7: o bip toca com o som ligado", "automationstudio/teclado_ui.py",
+           L(_j_se_som, "            QApplication.beep()"), L(_j_se_som, "            pass")))
+    # a dica da navegação ensina o F1 primeiro
+    add(_m("TAJ52", "teclado", "a dica da navegação deixa de falar do F1", "T4b-9: a dica da navegação ensina o F1 primeiro", TKE,
+           'DICA_NAVEGANDO = "F1 atalhos  ·  Enter edita', 'DICA_NAVEGANDO = "Enter edita'))
+    add(_m("TAJ53", "teclado", "a dica da navegação põe o F1 por último (cortado numa barra estreita)", "T4b-9: a dica da navegação ensina o F1 primeiro", TKE,
+           'DICA_NAVEGANDO = "F1 atalhos  ·  ' + _j_dica + '"', 'DICA_NAVEGANDO = "' + _j_dica + '  ·  F1 atalhos"'))
+    add(_m("TAJ54", "teclado", "a dica da navegação chama o F1 de \"ajuda\" (a lista se chama atalhos)", "T4b-9: a dica da navegação ensina o F1 primeiro", TKE,
+           'DICA_NAVEGANDO = "F1 atalhos  ·  ', 'DICA_NAVEGANDO = "F1 ajuda  ·  '))
+    # a opção volta na abertura seguinte
+    add(_m("TAJ55", "teclado", "as opções visuais gravadas que o padrão não conhece são descartadas na leitura (o som de confirmação nunca volta desligado)", "T4b-7: a opção do som persiste no arquivo de configurações", PRJ,
+           L("        if isinstance(saved,dict):", "            defaults.update(saved)"), L("        if isinstance(saved,dict):", "            defaults.update({k: v for k, v in saved.items() if k in defaults})")))
+
     # ---- as regras ligadas à ativação (ativacao.py, ativacao_ui.py) e à janela (main_window.py, protegida pelo teste estático)
     add(_m("ATV63", "ativacao", "a tecla que o mapa JÁ TEM passa a ser recusada se for reservada (mapas antigos deixariam de salvar)",
            "D12: manter a tecla que o mapa já tinha nunca é recusado, o que já funciona continua funcionando", ATV,

@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from automationstudio.atalhos_do_teclado import CHAVE_DO_SOM, som_ligado
 from automationstudio.project import AppSettings, ProjectManager
 from testsupport.helpers import key, make_map, raw_exec, raw_rows
 
@@ -77,6 +78,35 @@ def test_configuracoes_visuais_ida_e_volta_preservam_tipos(tmp_path):
     lido = AppSettings(tmp_path).get_visual_settings()
     assert {k: lido[k] for k in valores} == valores
     assert lido["undo_ram_mb"] == 256  # o que não foi gravado continua com o padrão
+
+
+def test_a_opcao_do_som_de_confirmacao_volta_como_foi_gravada_nas_duas_posicoes(tmp_path):
+    """T4b-7. O som de confirmação NÃO é um dos padrões de `get_visual_settings`: ele só volta na abertura seguinte porque a leitura mantém as chaves gravadas que o
+    padrão não conhece. Se ela passasse a descartá-las, a caixa das Configurações continuaria gravando e o programa nunca leria: o som desligado voltaria a tocar."""
+    def sem_o_som(opcoes):
+        return {chave: valor for chave, valor in opcoes.items() if chave != CHAVE_DO_SOM}
+
+    antes = AppSettings(tmp_path).get_visual_settings()
+    for valor in (False, True, False):
+        configuracoes = AppSettings(tmp_path)
+        configuracoes.set_visual_settings({**configuracoes.get_visual_settings(), CHAVE_DO_SOM: valor})
+        lido = AppSettings(tmp_path).get_visual_settings()
+        assert lido.get(CHAVE_DO_SOM) is valor, f"gravei {valor!r} e voltou {lido.get(CHAVE_DO_SOM)!r}"
+        assert som_ligado(lido) is valor
+        assert sem_o_som(lido) == sem_o_som(antes), "o resto das opções continua como estava"
+
+
+def test_sem_nada_gravado_o_som_de_confirmacao_vem_ligado_de_fabrica(tmp_path):
+    lido = AppSettings(tmp_path / "limpa").get_visual_settings()
+    assert som_ligado(lido) is True
+    assert lido.get(CHAVE_DO_SOM, True) is True, "se um dia entrar nos padrões, entra ligado"
+
+
+def test_chave_visual_desconhecida_gravada_volta_na_leitura(tmp_path):
+    """A regra geral por trás do som: uma opção nova de uma versão futura (ou de uma anterior) não se perde ao reabrir o programa."""
+    AppSettings(tmp_path).set_visual_settings({"theme_mode": "light", "opcao_de_outra_versao": [1, "dois", {"tres": 3.0}]})
+    lido = AppSettings(tmp_path).get_visual_settings()
+    assert lido["opcao_de_outra_versao"] == [1, "dois", {"tres": 3.0}] and lido["theme_mode"] == "light"
 
 
 def test_gravar_de_novo_substitui_o_grupo_inteiro(tmp_path):

@@ -178,12 +178,16 @@ def chama_o_f1_antes_do_esc(metodo) -> bool:
 
 
 def esc_cede_a_lista(metodo) -> bool:
-    """O `if` do `Key_Escape` cita `lista_aberta` NEGADA (`not lista_aberta(self)`) e continua citando a regra de ceder à edição pelo teclado (`_teclado_editando`)."""
+    """O `if` do `Key_Escape` é um `e` (`and`) de condições, e DUAS delas, diretas, são as negações que fazem o Esc ceder: `not lista_aberta(self)` e `not self._teclado_editando()`.
+    "Direta" importa: com um `ou` (a precedência trocada) o ramo rodaria em TODA tecla enquanto a lista estivesse fechada, e uma negação metida dentro de um `ou` não cede de verdade."""
     for item in _se_do_corpo(metodo):
         if _cita(item.test, "Key_Escape"):
-            negada = any(isinstance(no, ast.UnaryOp) and isinstance(no.op, ast.Not) and _nome_da_chamada(no.operand) == "lista_aberta" and
-                         [_nome_pontuado(a) for a in no.operand.args] == ["self"] for no in ast.walk(item.test))
-            return negada and _cita(item.test, "_teclado_editando")
+            teste = item.test
+            if not (isinstance(teste, ast.BoolOp) and isinstance(teste.op, ast.And)):
+                return False
+            negadas = [(_nome_da_chamada(v.operand), [_nome_pontuado(a) for a in v.operand.args]) for v in teste.values
+                       if isinstance(v, ast.UnaryOp) and isinstance(v.op, ast.Not) and isinstance(v.operand, ast.Call)]
+            return ("lista_aberta", ["self"]) in negadas and ("self._teclado_editando", []) in negadas
     return False
 
 
@@ -226,12 +230,14 @@ def pergunta_pelo_som_antes_do_bip(metodo) -> bool:
 
 
 def caixa_do_som_no_fim_dos_controles(metodo) -> bool:
-    """`AppSettingsDialog.__init__`: `self.confirm_sound = QCheckBox(...)` criada, `.setChecked(som_ligado(...))` e `cf.addRow(self.confirm_sound)` DEPOIS da linha do `undo_ram`."""
+    """`AppSettingsDialog.__init__`: `self.confirm_sound = QCheckBox(...)` criada, `.setChecked(som_ligado(main_window.visual_settings))` (marcada pelo que está gravado nas opções
+    visuais, e não por um valor fixo nem por outro objeto, que não é um mapeamento e daria sempre "ligado") e `cf.addRow(self.confirm_sound)` DEPOIS da linha do `undo_ram`."""
     if metodo is None:
         return False
     criada = [no.lineno for no in ast.walk(metodo) if isinstance(no, ast.Assign) and any(_nome_pontuado(t) == "self.confirm_sound" for t in no.targets)
               and _nome_da_chamada(no.value) == "QCheckBox"]
-    marcada = [no.lineno for no in ast.walk(metodo) if _nome_da_chamada(no) == "self.confirm_sound.setChecked" and any(_nome_da_chamada(a) == "som_ligado" for a in no.args)]
+    marcada = [no.lineno for no in ast.walk(metodo) if _nome_da_chamada(no) == "self.confirm_sound.setChecked"
+               and any(_nome_da_chamada(a) == "som_ligado" and [_nome_pontuado(x) for x in a.args] == ["main_window.visual_settings"] for a in no.args)]
     linhas_do_formulario = [no for no in ast.walk(metodo) if _nome_da_chamada(no) == "cf.addRow"]
     do_undo = [no.lineno for no in linhas_do_formulario if any(_nome_pontuado(a) == "self.undo_ram" for a in no.args)]
     da_caixa = [no.lineno for no in linhas_do_formulario if [_nome_pontuado(a) for a in no.args] == ["self.confirm_sound"]]
@@ -342,8 +348,13 @@ def test_o_verificador_ve_o_f1_antes_do_esc_o_retorno_verdadeiro_e_a_chamada_exa
 def test_o_verificador_exige_que_o_esc_ceda_a_lista_negada_e_a_edicao():
     assert esc_cede_a_lista(_metodo(_sintetico(), "MainWindow", "eventFilter"))
     for de, para in ((" and not lista_aberta(self)", ""), ("not lista_aberta(self)", "lista_aberta(self)"), (" and not self._teclado_editando()", ""),
-                     ("not lista_aberta(self)", "not lista_aberta(outra)"), ("not lista_aberta(self)", "not lista_aberta()")):
+                     ("not lista_aberta(self)", "not lista_aberta(outra)"), ("not lista_aberta(self)", "not lista_aberta()"),
+                     # a precedência trocada: o `ou` faz o ramo valer para TODA tecla com a lista fechada (e o Esc deixa de ser o único a cair nele)
+                     (" and not self._teclado_editando() and not lista_aberta(self)", " and not self._teclado_editando() or not lista_aberta(self)"),
+                     (" and not self._teclado_editando()", " or not self._teclado_editando()")):
         assert not esc_cede_a_lista(_metodo(_sintetico(de, para), "MainWindow", "eventFilter")), (de, para)
+    trocadas = _sintetico(" and not self._teclado_editando() and not lista_aberta(self)", " and not lista_aberta(self) and not self._teclado_editando()")
+    assert esc_cede_a_lista(_metodo(trocadas, "MainWindow", "eventFilter")), "a ordem das duas negações não importa"
     assert not esc_cede_a_lista(None)
     sem_esc = _sintetico("Qt.Key_Escape", "Qt.Key_Tab")
     assert not esc_cede_a_lista(_metodo(sem_esc, "MainWindow", "eventFilter")), "sem o ramo do Esc não há o que ceder"
@@ -404,6 +415,10 @@ def test_o_verificador_acha_a_caixa_do_som_no_fim_do_formulario_e_a_gravacao_no_
     assert caixa_do_som_no_fim_dos_controles(inicio)
     for de, para in (("        self.confirm_sound = QCheckBox(\"Som de confirmação ao editar pelo teclado\")\n", "        self.confirm_sound = QLineEdit()\n"),
                      ("        self.confirm_sound.setChecked(som_ligado(main_window.visual_settings))\n", "        self.confirm_sound.setChecked(True)\n"),
+                     # marcada por OUTRA coisa que não o que está gravado nas opções visuais: `None`, o objeto das configurações do programa (não é um mapeamento: sempre "ligado"), nada
+                     ("        self.confirm_sound.setChecked(som_ligado(main_window.visual_settings))\n", "        self.confirm_sound.setChecked(som_ligado(None))\n"),
+                     ("        self.confirm_sound.setChecked(som_ligado(main_window.visual_settings))\n", "        self.confirm_sound.setChecked(som_ligado(main_window.settings))\n"),
+                     ("        self.confirm_sound.setChecked(som_ligado(main_window.visual_settings))\n", "        self.confirm_sound.setChecked(som_ligado())\n"),
                      ("        cf.addRow(self.confirm_sound)\n", ""),
                      ("        cf.addRow(self.confirm_sound)\n", "        cf.addRow(\"Som:\", self.confirm_sound)\n"),
                      ("        cf.addRow(\"Memória RAM para Undo/Redo:\", self.undo_ram)\n        self.confirm_sound = QCheckBox(\"Som de confirmação ao editar pelo teclado\")\n"
