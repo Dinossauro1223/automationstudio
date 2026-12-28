@@ -23,6 +23,12 @@ from collections import namedtuple
 
 Funcao = namedtuple("Funcao", "id grupo nome atalho acessos")
 
+
+def _teste(arquivo, nome):
+    """Endereço de uma função que só se aciona por tecla: o teste de janela (tests/gui/<arquivo>) que a exercita."""
+    return ("teste", f"tests/gui/{arquivo}::{nome}")
+
+
 FUNCOES = [
     # ---- Automações
     Funcao("F01", "Automações", "Criar uma automação nova", "", [("acao", "＋ Nova automação", "sempre"), ("botao", "＋ CRIAR NOVA AUTOMAÇÃO", "lista")]),
@@ -87,6 +93,42 @@ FUNCOES = [
     Funcao("F41", "Configurações do programa", "Pasta das automações", "", [("fonte", "command_editor.py", "Mapas")]),
     Funcao("F42", "Configurações do programa", "Teclas de controle", "", [("fonte", "command_editor.py", "Controles")]),
     Funcao("F43", "Configurações do programa", "Execução", "", [("fonte", "command_editor.py", "Execução")]),
+    # ---- Teclado (25.9, T3a a T4b): o que se faz sem o mouse. Não há controle novo na janela; o endereço de cada função é o teste de janela
+    # que aperta as teclas de verdade (tests/gui, Qt real). F62 em diante ficam para o T4c e o T5. Ficha: md/FICHA_TECLADO_T4B_25_9.md, seção 5.
+    Funcao("F53", "Teclado", "Escolher um comando da lista pelo teclado e editá-lo (Enter: tecla, texto, programa ou botão do mouse)", "↑ ↓ ← →, Enter",
+           [_teste("test_atalhos_janela.py", "test_as_quatro_setas_mudam_de_comando_e_de_celula"),
+            _teste("test_teclado_janela.py", "test_enter_na_linha_de_tecla_abre_a_captura_com_a_marca_a_dica_e_os_atalhos_calados"),
+            _teste("test_teclado_janela.py", "test_o_texto_se_edita_no_editor_em_linha_e_enter_grava_com_a_duracao_nova"),
+            _teste("test_teclado_janela.py", "test_o_programa_abre_a_janela_sem_bloquear_e_enter_troca_o_programa_e_o_processo_esperado"),
+            _teste("test_teclado_janela.py", "test_o_botao_do_mouse_troca_com_as_setas_e_enter_grava")]),
+    Funcao("F54", "Teclado", "Editar pelo teclado o tempo apertado e a espera antes do comando", "Enter Enter, '",
+           [_teste("test_teclado_janela.py", "test_enter_duplo_abre_o_tempo_apertado_e_uma_seta_muda_so_a_duracao"),
+            _teste("test_teclado_janela.py", "test_o_apostrofo_abre_a_espera_e_o_comando_e_os_seguintes_andam_juntos"),
+            _teste("test_teclado_janela.py", "test_a_seta_segurada_anda_pelo_relogio_e_a_repeticao_do_sistema_nao_conta")]),
+    Funcao("F55", "Teclado", "Abrir os detalhes do comando (Shift+Enter) e editar a célula (F2) pelo teclado", "Shift+Enter, F2",
+           [_teste("test_teclado_janela.py", "test_shift_enter_pede_a_barra_lateral_do_comando_como_o_duplo_clique"),
+            _teste("test_teclado_janela.py", "test_f2_edita_a_celula_atual_e_numa_coluna_fixa_diz_o_que_fazer")]),
+    Funcao("F56", "Teclado", "Criar um comando novo pelo teclado (Insert e a letra do tipo: T tecla, M botão do mouse, E texto, A aplicativo, B barra lateral)", "Insert",
+           [_teste("test_teclado_inserir_ponta_a_ponta.py", "test_insert_t_e_a_mesma_tecla_duas_vezes_criam_um_comando_no_mapa_no_arquivo_e_num_passo_do_historico"),
+            _teste("test_teclado_inserir_ponta_a_ponta.py", "test_m_escolhe_o_botao_com_as_setas_e_enter_cria_o_comando_de_clique"),
+            _teste("test_teclado_inserir_ponta_a_ponta.py", "test_e_digita_o_texto_e_enter_cria_o_comando_com_a_duracao_do_texto"),
+            _teste("test_teclado_inserir_ponta_a_ponta.py", "test_a_abre_a_janela_do_programa_e_enter_cria_o_comando_de_abrir_aplicativo"),
+            _teste("test_teclado_inserir_ponta_a_ponta.py", "test_b_abre_a_barra_lateral_no_lugar_do_botao_mais_sem_criar_nada_e_o_adicionar_cai_na_mesma_linha")]),
+    Funcao("F57", "Teclado", "Abrir as Configurações pelo teclado", "Ctrl+,",
+           [_teste("test_teclado_inserir_ponta_a_ponta.py", "test_ctrl_virgula_abre_as_configuracoes_com_a_lista_em_foco_e_com_o_foco_noutro_campo")]),
+    Funcao("F58", "Teclado", "Percorrer a barra do alto com Tab e acionar o botão com Espaço ou Enter", "Tab, Shift+Tab, Espaço, Enter",
+           [_teste("test_teclado_foco_janela.py", "test_o_tab_percorre_a_barra_do_alto_na_ordem_visual"),
+            _teste("test_teclado_foco_janela.py", "test_o_espaco_aciona_o_botao_da_barra_em_foco"),
+            _teste("test_teclado_foco_janela.py", "test_o_enter_aciona_uma_vez_o_botao_da_barra_em_foco_e_so_sem_modificador_e_sem_repeticao")]),
+    Funcao("F59", "Teclado", "Trocar de guia das Configurações com as setas e entrar na página com ↓", "← →, Home, End, ↓",
+           [_teste("test_teclado_foco_janela.py", "test_as_setas_trocam_de_guia_sem_dar_a_volta"),
+            _teste("test_teclado_foco_janela.py", "test_home_e_end_vao_a_primeira_e_a_ultima_guia"),
+            _teste("test_teclado_foco_janela.py", "test_a_seta_para_baixo_entra_no_primeiro_campo_da_pagina")]),
+    Funcao("F60", "Teclado", "Ver a lista de atalhos do teclado", "F1",
+           [_teste("test_atalhos_janela.py", "test_o_f1_na_lista_abre_os_atalhos_com_o_foco_no_texto_e_nao_mexe_na_lista_de_comandos")]),
+    Funcao("F61", "Teclado", "Ligar e desligar o som de confirmação da edição pelo teclado", "",
+           [("fonte", "command_editor.py", "Som de confirmação ao editar pelo teclado"),
+            _teste("test_atalhos_janela.py", "test_salvar_as_configuracoes_grava_o_som_na_janela_e_no_arquivo_e_o_bip_obedece")]),
 ]
 
 # Controles que existem na janela mas NÃO são funções do usuário: a alça da própria barra ("Principal"), fechar avisos,
